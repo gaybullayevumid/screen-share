@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,8 +65,46 @@ def _get(url: str, timeout: float = 15) -> bytes:
         return r.read()
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _latest_tag_via_redirect() -> str:
+    """github.com/<repo>/releases/latest answers 302 -> .../releases/tag/<tag>.
+
+    Unlike api.github.com (60 requests/hour per IP, easily used up on a shared network) this page is
+    not rate-limited for normal use.
+    """
+    opener = urllib.request.build_opener(_NoRedirect)
+    req = urllib.request.Request(f"https://github.com/{REPO}/releases/latest", method="HEAD",
+                                 headers={"User-Agent": f"hicast/{__version__}"})
+    try:
+        opener.open(req, timeout=15)
+    except urllib.error.HTTPError as e:
+        loc = e.headers.get("Location", "") if e.code in (301, 302, 303, 307, 308) else ""
+        if "/releases/tag/" in loc:
+            return loc.rsplit("/releases/tag/", 1)[1].strip("/")
+        raise UpdateError(f"update check failed: HTTP {e.code}") from e
+    raise UpdateError("update check failed: no redirect to the latest release")
+
+
 def check() -> Release | None:
     """Latest release if newer than the running version, else None. Raises UpdateError on failure."""
+    try:
+        tag = _latest_tag_via_redirect()
+    except (OSError, UpdateError) as e:
+        log.info("%s; trying the GitHub API", e)
+        return _check_api()
+    if not tag or not is_newer(tag):
+        return None
+    ver = tag.lstrip("v")
+    deb = f"hicast_{ver}_all.deb"
+    base = f"https://github.com/{REPO}/releases/download/{tag}"
+    return Release(ver, f"{base}/{deb}", deb, f"{base}/SHA256SUMS", f"https://github.com/{REPO}/releases/tag/{tag}")
+
+
+def _check_api() -> Release | None:
     try:
         data = json.loads(_get(API))
     except (OSError, ValueError) as e:

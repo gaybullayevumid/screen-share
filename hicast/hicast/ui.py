@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import threading
+import time
 from pathlib import Path
 
 import gi
@@ -67,7 +68,7 @@ class Controller:
         self.devices: list[discovery.Device] = []
         self.searching = False
         self.status = "Not connected"
-        self.tray = TrayIcon("hicast Screen Share", on_activate=self.refresh)
+        self.tray = TrayIcon("hicast Screen Share", on_activate=self._on_icon_activated)
         self.tray_available = False
         self.listeners: list = []        # called after every state change
         self.stats_listeners: list = []  # called with each stats dict
@@ -85,7 +86,7 @@ class Controller:
         self.refresh()
         GLib.timeout_add_seconds(15, self._auto_refresh)
         GLib.timeout_add_seconds(10, self._check_update_once)        # shortly after start
-        GLib.timeout_add_seconds(6 * 3600, self._check_update)       # then every 6 hours
+        GLib.timeout_add_seconds(3600, self._check_update)           # then every hour
 
     def _auto_refresh(self) -> bool:
         if not self.streaming():
@@ -318,9 +319,21 @@ class Controller:
         self._check_update()
         return False
 
+    def _on_icon_activated(self) -> None:
+        self.refresh()
+        self.check_update_soon()
+
+    def check_update_soon(self) -> None:
+        """Opportunistic check (icon clicked, window opened), at most once every 2 minutes."""
+        if time.monotonic() - self._last_update_check >= 120:
+            self._check_update()
+
+    _last_update_check = -1e9
+
     def _check_update(self) -> bool:
         if self.update_state in ("installing", "ready"):
             return True
+        self._last_update_check = time.monotonic()
 
         def work():
             try:
@@ -431,6 +444,7 @@ def run_ui(args) -> int:
 
     def on_activate(a):
         if "ctl" in state:  # single instance: launching again opens the window (window mode)
+            state["ctl"].check_update_soon()
             if state["ctl"].mode() == "window":
                 window().show_window()
             else:
@@ -438,7 +452,7 @@ def run_ui(args) -> int:
             return
         ctl = Controller(args, quit_all)
         state["ctl"] = ctl
-        ctl.show_window_cb = lambda: window().show_window()
+        ctl.show_window_cb = lambda: (window().show_window(), ctl.check_update_soon())
         ctl.hide_window_cb = lambda: state["win"].set_visible(False) if "win" in state else None
         a.hold()  # keep running while the window is hidden
         ctl.start()

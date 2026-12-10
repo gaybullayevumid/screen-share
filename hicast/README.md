@@ -83,7 +83,8 @@ Use the CLI for other settings.
 
 ### Updates
 
-hicast checks GitHub for a newer release 10 s after start and then every 6 hours. When one exists,
+hicast checks GitHub for a newer release 10 s after start, then every hour, and also when you click
+the top-bar icon or open the window (at most every 2 minutes). When one exists,
 an **⬆ Update to X.Y.Z** item appears at the top of the menu (and a button in the window):
 
 1. Click it: the release `.deb` is downloaded and checked against the release's `SHA256SUMS`.
@@ -93,7 +94,8 @@ an **⬆ Update to X.Y.Z** item appears at the top of the menu (and a button in 
      password needed.
 2. Click **⟳ Restart to finish update**: hicast disconnects and restarts on the new version.
 
-The check only reads the public GitHub releases API; nothing about you or your screen is sent.
+The check only reads the public `releases/latest` page on GitHub (the API is only a fallback, since it
+allows just 60 requests per hour per network); nothing about you or your screen is sent.
 
 ### CLI
 
