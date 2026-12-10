@@ -148,11 +148,13 @@ class Controller:
             self.hide_window_cb()
 
     def _target_label(self) -> str:
+        """Receiver name for the status line; never the bare IP (the name is remembered when the
+        receiver is chosen, since the list is empty after an automatic connect)."""
         t = self.target()
         for d in self.devices:
             if t in (d.ip, d.name):
                 return d.name
-        return t
+        return self.settings.get("last_target_name") or "the board"
 
     # ---- menu
     # Every item keeps the same id forever: the GNOME AppIndicator extension caches items by id,
@@ -226,7 +228,14 @@ class Controller:
         self.searching = False
         if [(d.name, d.ip) for d in devs] != [(d.name, d.ip) for d in self.devices]:
             self.devices = devs
-            self._rebuild()  # only touch the menu when the receiver list really changed
+            for d in devs:  # learn the name of a receiver chosen by IP / before names were saved
+                if self.target() == d.ip and self.settings.get("last_target_name") != d.name:
+                    self.settings["last_target_name"] = d.name
+                    save_settings(self.settings)
+            if self.session and self.session.state == State.STREAMING:
+                self._on_state(self.session, self.session.state, "")  # status text with the name
+            else:
+                self._rebuild()  # only touch the menu when the receiver list really changed
         return False
 
     # ---- actions
@@ -234,6 +243,7 @@ class Controller:
         """Clicking a receiver selects it and starts mirroring to it (switching if already live)."""
         changed = self.target() != dev.ip
         self.settings["last_target"] = dev.ip
+        self.settings["last_target_name"] = dev.name
         save_settings(self.settings)
         if not self.streaming():
             self.connect()
@@ -247,6 +257,7 @@ class Controller:
         if self.target() == dev.ip:
             return
         self.settings["last_target"] = dev.ip
+        self.settings["last_target_name"] = dev.name
         save_settings(self.settings)
         if self.streaming():
             self._restart()
@@ -432,7 +443,8 @@ class Controller:
                        State.RECONNECTING: "Reconnecting…", State.STOPPED: "Not connected",
                        State.FAILED: f"Failed {msg}".strip()}.get(state, state.value)
         if state == State.STREAMING and self.paused:
-            self.status = f"Paused — {self._target_label()} shows a still picture"
+            label = self._target_label()
+            self.status = f"Paused — {label[:1].upper() + label[1:]} shows a still picture"
         if state in (State.STOPPED, State.FAILED):
             self.paused = False
             audio_route.restore(self.settings)
