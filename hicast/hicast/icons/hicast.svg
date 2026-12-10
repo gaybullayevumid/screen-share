@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#0fb5a0"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#bg)"/>
+  <rect x="8" y="8" width="112" height="56" rx="26" fill="url(#shine)"/>
+  <!-- screen -->
+  <rect x="24" y="28" width="80" height="56" rx="8" fill="#ffffff" fill-opacity="0.14"
+        stroke="#ffffff" stroke-width="7"/>
+  <!-- stand -->
+  <rect x="58" y="86" width="12" height="9" fill="#ffffff"/>
+  <rect x="42" y="94" width="44" height="7" rx="3.5" fill="#ffffff"/>
+  <!-- cast waves from the lower-left corner of the screen -->
+  <circle cx="38" cy="70" r="5" fill="#ffffff"/>
+  <path d="M38 55 A15 15 0 0 1 53 70" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+  <path d="M38 42 A28 28 0 0 1 66 70" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+</svg>

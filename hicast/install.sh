@@ -8,9 +8,10 @@ PREFIX="${PREFIX:-$HOME/.local}"
 APP_DIR="$PREFIX/share/hicast"
 BIN="$PREFIX/bin/hicast"
 DESKTOP="$PREFIX/share/applications/hicast.desktop"
+ICON="$PREFIX/share/icons/hicolor/scalable/apps/hicast.svg"
 
 if [[ "${1:-}" == "--uninstall" ]]; then
-    rm -rf "$APP_DIR" "$BIN" "$DESKTOP"
+    rm -rf "$APP_DIR" "$BIN" "$DESKTOP" "$ICON"
     echo "hicast removed (settings stay in ~/.config/hicast)."
     exit 0
 fi
@@ -40,6 +41,8 @@ exec env PYTHONPATH="$APP_DIR\${PYTHONPATH:+:\$PYTHONPATH}" python3 -m hicast "\
 LAUNCH
 chmod +x "$BIN"
 sed "s|^Exec=hicast|Exec=$BIN|" "$SRC/data/hicast.desktop" > "$DESKTOP"
+install -D -m 0644 "$SRC/hicast/icons/hicast.svg" "$ICON"
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$PREFIX/share/icons/hicolor" || true
 command -v update-desktop-database >/dev/null && update-desktop-database "$(dirname "$DESKTOP")" || true
 
 echo ">> Checking GStreamer elements"

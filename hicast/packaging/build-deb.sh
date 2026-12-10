@@ -29,6 +29,7 @@ chmod 0755 "$ROOT/usr/bin/hicast"
 
 sed "s|^Exec=hicast|Exec=/usr/bin/hicast|" "$SRC/data/hicast.desktop" > "$ROOT/usr/share/applications/hicast.desktop"
 chmod 0644 "$ROOT/usr/share/applications/hicast.desktop"
+install -D -m 0644 "$SRC/hicast/icons/hicast.svg" "$ROOT/usr/share/icons/hicolor/scalable/apps/hicast.svg"
 
 gzip -9n -c "$SRC/README.md" > "$ROOT/usr/share/doc/$PKG/README.md.gz"
 cat > "$ROOT/usr/share/doc/$PKG/copyright" <<COPY

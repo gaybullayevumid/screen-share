@@ -120,6 +120,31 @@ def _check_api() -> Release | None:
     return Release(tag.lstrip("v"), assets[deb], deb, assets["SHA256SUMS"], data.get("html_url", ""))
 
 
+def ensure_launcher_icon() -> None:
+    """User installs (install.sh) are updated in place, but their launcher lives outside the
+    package: copy the app icon into ~/.local/share/icons and point the .desktop file at it."""
+    if install_kind() != "user":
+        return
+    prefix = APP_DIR.parent.parent.parent                     # ~/.local
+    src = APP_DIR / "icons" / "hicast.svg"
+    dst = prefix / "share/icons/hicolor/scalable/apps/hicast.svg"
+    if src.is_file() and (not dst.is_file() or dst.read_bytes() != src.read_bytes()):
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        log.info("installed launcher icon %s", dst)
+    desktop = prefix / "share/applications/hicast.desktop"
+    if not desktop.is_file():
+        return
+    text = desktop.read_text()
+    lines = ["Icon=hicast" if ln.startswith("Icon=") else ln for ln in text.splitlines()]
+    if not any(ln.startswith("StartupWMClass=") for ln in lines):
+        lines.append("StartupWMClass=io.github.hicast")
+    new = "\n".join(lines) + "\n"
+    if new != text:
+        desktop.write_text(new)
+        log.info("updated launcher %s", desktop)
+
+
 def install_kind() -> str:
     """'system' for the .deb install, 'user' for a writable install.sh install, '' if not updatable."""
     if APP_DIR.parent == SYSTEM_PREFIX:

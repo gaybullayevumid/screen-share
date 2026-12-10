@@ -9,6 +9,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 from gi.repository import Gio, GLib
@@ -73,6 +74,7 @@ MENU_XML = """
   </interface>
 </node>"""
 
+ICON_DIR = str(Path(__file__).resolve().parent / "icons")   # hicast-symbolic.svg etc.
 ITEM_PATH = "/StatusNotifierItem"
 WATCHER = "org.kde.StatusNotifierWatcher"
 MENU_PATH = "/MenuBar"
@@ -104,7 +106,7 @@ class MenuItem:
 class TrayIcon:
     title: str
     on_activate: Callable[[], None]
-    icon: str = "video-display"
+    icon: str = "hicast-symbolic"
     items: list[MenuItem] = field(default_factory=list)
 
     def __post_init__(self):
@@ -221,7 +223,7 @@ class TrayIcon:
             "Status": GLib.Variant("s", "Active"),
             "WindowId": GLib.Variant("i", 0),
             "IconName": GLib.Variant("s", self.icon),
-            "IconThemePath": GLib.Variant("s", ""),
+            "IconThemePath": GLib.Variant("s", ICON_DIR),
             "OverlayIconName": GLib.Variant("s", ""),
             "AttentionIconName": GLib.Variant("s", ""),
             "ToolTip": GLib.Variant("(sa(iiay)ss)", (self.icon, [], self.title, self.tooltip)),

@@ -184,7 +184,7 @@ class Controller:
         items.append(MenuItem(self.ID_QUIT, "Quit", callback=self.quit_cb))
         if self.tray_available:
             self.tray.set_items(items)
-            icon = "screen-shared-symbolic" if live else "video-display"
+            icon = "hicast-live-symbolic" if live else "hicast-symbolic"
             self.tray.set_status(icon, f"hicast — {self.status}")
         for cb in self.listeners:
             cb()
@@ -438,6 +438,19 @@ def run_ui(args) -> int:
 
     app = Gtk.Application(application_id=os.environ.get("HICAST_APP_ID", "io.github.hicast"))
     state: dict = {}
+
+    def use_own_icons(_app):
+        from gi.repository import Gdk
+        display = Gdk.Display.get_default()
+        if display:
+            Gtk.IconTheme.get_for_display(display).add_search_path(str(Path(__file__).resolve().parent / "icons"))
+        Gtk.Window.set_default_icon_name("hicast")
+
+    app.connect("startup", use_own_icons)
+    try:
+        updater.ensure_launcher_icon()
+    except OSError as e:
+        log.debug("launcher icon: %s", e)
 
     def quit_all(*_a):
         # Clean shutdown (Quit, Ctrl+C, kill): send TEARDOWN to the receiver before exiting.
