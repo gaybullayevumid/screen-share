@@ -43,27 +43,27 @@ You can run hicast from the source tree without installing: `./bin/hicast …`.
 
 ## Usage
 
-### GUI
+### Top-bar menu
 
 ```bash
 hicast
 ```
 
-1. The receiver list fills automatically. Press ⟳ to search again.
-2. Select a receiver, or type its IP address / 8-character code.
-3. Choose the quality: max resolution, frame rate, bitrate, encoder and audio.
-4. Press **Connect**. On Wayland, GNOME asks which screen to share. Choose it and press
-   *Share*. The choice is remembered (portal restore token in `~/.config/hicast/`).
-5. Press **Disconnect** to stop. The receiver gets a proper `TEARDOWN`.
+hicast has no window: it lives in the top bar (on Ubuntu via the AppIndicator extension) and is
+controlled entirely from its menu:
 
-Closing the window does **not** stop mirroring. hicast keeps running in the system tray: on
-Ubuntu, a display icon in the top bar, via the AppIndicator extension. The tray menu has:
-- **Show window**
-- **Connect to …** / **Disconnect**
-- **Quit** (disconnects, then exits)
+- **Receivers** (e.g. 1-XONA, 2-XONA): click one to start mirroring to it, or to switch to it. The
+  list refreshes by itself every 15 s while idle. On Wayland, GNOME asks once which screen to share;
+  the choice is remembered (portal restore token in `~/.config/hicast/`).
+- **Disconnect**: shown while mirroring. The receiver gets a proper `TEARDOWN`.
+- **Sound on the board** / **Sound on the laptop**: with *board*, hicast switches the default output
+  to a private null sink (`hicast-board`) while mirroring, so sound plays only on the board; the
+  laptop output is restored on disconnect or quit. With *laptop*, no audio is sent.
+- **Show mouse pointer**, **Touch control**.
+- **Quit** (disconnects, then exits).
 
-Clicking the icon or running `hicast` again shows the window. Without a tray (e.g. the extension is
-disabled), run `hicast` again to show the hidden window.
+Quality is fixed at the maximum: up to 1920×1080, 60 fps, CRF 18, 20 Mbit/s cap, automatic encoder.
+Use the CLI for other settings.
 
 ### CLI
 
@@ -117,7 +117,8 @@ Modules:
 | `capture.py` | Portal / X11 / test sources, audio monitor |
 | `aac.py` | libfdk-aac ctypes wrapper |
 | `streamer.py` | GStreamer pipelines and session state machine (keep-alive, IDR, watchdog, reconnect) |
-| `ui.py` | GTK4 window |
+| `ui.py` | Top-bar (tray) menu controller |
+| `audio_route.py` | Sends sound to the board only (null-sink routing) |
 | `main.py` | CLI |
 
 `tools/fake_receiver.py` is a localhost receiver for testing without the board

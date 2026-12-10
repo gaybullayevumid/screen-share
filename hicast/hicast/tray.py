@@ -83,12 +83,19 @@ class MenuItem:
     enabled: bool = True
     separator: bool = False
     callback: Callable[[], None] | None = None
+    toggle: str = ""        # "", "checkmark" or "radio"
+    checked: bool = False
+    visible: bool = True
 
     def props(self) -> dict:
         if self.separator:
-            return {"type": GLib.Variant("s", "separator")}
-        return {"label": GLib.Variant("s", self.label), "enabled": GLib.Variant("b", self.enabled),
-                "visible": GLib.Variant("b", True)}
+            return {"type": GLib.Variant("s", "separator"), "visible": GLib.Variant("b", self.visible)}
+        d = {"label": GLib.Variant("s", self.label), "enabled": GLib.Variant("b", self.enabled),
+             "visible": GLib.Variant("b", self.visible)}
+        if self.toggle:
+            d["toggle-type"] = GLib.Variant("s", self.toggle)
+            d["toggle-state"] = GLib.Variant("i", 1 if self.checked else 0)
+        return d
 
 
 @dataclass
