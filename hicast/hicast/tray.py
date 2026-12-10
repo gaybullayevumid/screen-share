@@ -106,6 +106,7 @@ class MenuItem:
 class TrayIcon:
     title: str
     on_activate: Callable[[], None]
+    on_menu_opened: Callable[[], None] | None = None   # the top-bar menu was opened
     icon: str = "hicast-symbolic"
     items: list[MenuItem] = field(default_factory=list)
 
@@ -284,6 +285,9 @@ class TrayIcon:
             invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method)
 
     def _handle_event(self, item_id: int, event_id: str) -> None:
+        if event_id == "opened" and item_id == 0 and self.on_menu_opened:
+            GLib.idle_add(lambda: (self.on_menu_opened(), False)[1])
+            return
         if event_id != "clicked":
             return
         it = self._find(item_id)

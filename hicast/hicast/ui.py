@@ -69,7 +69,8 @@ class Controller:
         self.devices: list[discovery.Device] = []
         self.searching = False
         self.status = "Not connected"
-        self.tray = TrayIcon("hicast Screen Share", on_activate=self._on_icon_activated)
+        self.tray = TrayIcon("hicast Screen Share", on_activate=self._on_icon_activated,
+                             on_menu_opened=self.check_update_soon)
         self.tray_available = False
         self.listeners: list = []        # called after every state change
         self.stats_listeners: list = []  # called with each stats dict
@@ -87,7 +88,7 @@ class Controller:
         self.refresh()
         GLib.timeout_add_seconds(15, self._auto_refresh)
         GLib.timeout_add_seconds(10, self._check_update_once)        # shortly after start
-        GLib.timeout_add_seconds(3600, self._check_update)           # then every hour
+        GLib.timeout_add_seconds(15 * 60, self._check_update)        # then every 15 minutes
 
     def _auto_refresh(self) -> bool:
         if not self.streaming():
@@ -336,8 +337,11 @@ class Controller:
         self.check_update_soon()
 
     def check_update_soon(self) -> None:
-        """Opportunistic check (icon clicked, window opened), at most once every 2 minutes."""
-        if time.monotonic() - self._last_update_check >= 120:
+        """Opportunistic check (top-bar menu opened, window opened), at most once a minute.
+
+        The answer arrives while the menu is open: the update item then appears in it.
+        """
+        if time.monotonic() - self._last_update_check >= 60:
             self._check_update()
 
     _last_update_check = -1e9
