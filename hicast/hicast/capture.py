@@ -289,10 +289,10 @@ def default_monitor() -> str | None:
     return None
 
 
-def audio_source(test: bool = False) -> str:
+def audio_source(test: bool = False, device: str = "") -> str:
     if test:
         return "audiotestsrc is-live=true wave=sine freq=440 volume=0.3"
     # "@DEFAULT_MONITOR@" is resolved by PulseAudio / pipewire-pulse to the monitor of the
     # current default output, so we capture what the speakers play (not the microphone).
-    mon = default_monitor() or "@DEFAULT_MONITOR@"
+    mon = device or default_monitor() or "@DEFAULT_MONITOR@"
     return f"pulsesrc device={mon} do-timestamp=true buffer-time=40000 latency-time=10000"

@@ -35,6 +35,7 @@ class StreamConfig:
     audio: bool = True
     audio_test: bool = False
     audio_codec: str = "eld"     # eld | lc
+    audio_device: str = ""       # PulseAudio source to capture; "" = monitor of the default output
     cursor: bool = True
     client_name: str = "Ubuntu"
     use_host_channel: bool = False  # TCP 57395 JSON channel (not required, see PROTOCOL.md §8)
@@ -184,7 +185,7 @@ class AudioPipeline:
         self.channel = channel
         self.on_error = on_error
         self._pending = b""
-        src = capture.audio_source(cfg.audio_test)
+        src = capture.audio_source(cfg.audio_test, cfg.audio_device)
         desc = (f"{src} ! audioconvert ! audioresample ! "
                 "audio/x-raw,format=S16LE,rate=44100,channels=2,layout=interleaved ! "
                 "appsink name=asink emit-signals=true sync=false max-buffers=50 drop=true")

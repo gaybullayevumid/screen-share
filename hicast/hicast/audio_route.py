@@ -1,7 +1,10 @@
-"""Route desktop sound to the board only, by switching output to a private null sink while mirroring.
+"""Choose where desktop sound plays while mirroring: on the board or on the laptop, switchable live.
 
-The streamer captures the monitor of the *default* sink, so making the null sink the default sends
-everything the apps play to the board and nothing to the laptop speakers. restore() puts it back.
+While mirroring, hicast creates a private null sink and always captures *its* monitor for the board.
+- board:  the null sink is the default output, so apps play into it -> heard on the board only.
+- laptop: the real speakers are the default output again, so the null sink (and the board) is silent.
+Switching only moves the default output and the playing streams, so the stream never restarts.
+restore() puts the speakers back and removes the null sink.
 """
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ import subprocess
 log = logging.getLogger(__name__)
 
 SINK = "hicast_board"
+MONITOR = SINK + ".monitor"
 
 
 def _pactl(*args: str) -> str:
@@ -36,19 +40,35 @@ def _move_inputs(sink: str) -> None:
         _pactl("move-sink-input", ln.split("\t")[0], sink)
 
 
-def route_to_board(settings: dict) -> None:
-    """Make the null sink the default output. Remembers the real output in settings['speaker_sink']."""
+def prepare(settings: dict) -> str:
+    """Create the null sink (if needed) and remember the real speakers. Returns the source to capture."""
     if not available():
-        return
+        return ""
     current = _pactl("get-default-sink")
     if current and current != SINK:
         settings["speaker_sink"] = current
     if not _module_ids():
         _pactl("load-module", "module-null-sink", f"sink_name={SINK}",
                "sink_properties=device.description=hicast-board")
+    return MONITOR
+
+
+def to_board(settings: dict) -> None:
+    if not available():
+        return
     _pactl("set-default-sink", SINK)
     _move_inputs(SINK)
-    log.info("sound routed to the board (laptop output %s silenced)", settings.get("speaker_sink"))
+    log.info("sound on the board (laptop output %s silent)", settings.get("speaker_sink"))
+
+
+def to_laptop(settings: dict) -> None:
+    if not available():
+        return
+    speaker = settings.get("speaker_sink")
+    if speaker and _pactl("get-default-sink") == SINK:
+        _pactl("set-default-sink", speaker)
+        _move_inputs(speaker)
+        log.info("sound on the laptop (%s)", speaker)
 
 
 def restore(settings: dict) -> None:
@@ -58,10 +78,6 @@ def restore(settings: dict) -> None:
     mods = _module_ids()
     if not mods and _pactl("get-default-sink") != SINK:
         return
-    speaker = settings.get("speaker_sink")
-    if speaker:
-        _pactl("set-default-sink", speaker)
-        _move_inputs(speaker)
+    to_laptop(settings)
     for m in mods:
         _pactl("unload-module", m)
-    log.info("sound back on the laptop (%s)", speaker)

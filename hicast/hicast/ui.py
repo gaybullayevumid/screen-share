@@ -100,8 +100,12 @@ class Controller:
             return
         self.settings["sound"] = where
         save_settings(self.settings)
-        if self.streaming():
-            self._restart()
+        if self.streaming() and self._audio_device:
+            # Live switch: only the output routing changes, the stream keeps running.
+            (audio_route.to_board if where == "board" else audio_route.to_laptop)(self.settings)
+            self._rebuild()
+        elif self.streaming():
+            self._restart()  # no pactl: fall back to reconnecting with/without audio
         else:
             self._rebuild()
 
@@ -236,12 +240,15 @@ class Controller:
         else:
             self._rebuild()
 
+    _audio_device = ""  # null-sink monitor captured while mirroring ("" = routing unavailable)
+
     def _config(self) -> StreamConfig:
         return StreamConfig(
             max_width=MAX_WIDTH, max_height=MAX_HEIGHT, fps=MAX_FPS,
             bitrate_kbps=MAX_BITRATE, quality=BEST_QUALITY, encoder="auto",
             source="screen", backend=self.args.backend,
-            audio=self.sound() == "board", audio_codec=self.args.audio_codec,
+            audio=bool(self._audio_device) or self.sound() == "board", audio_codec=self.args.audio_codec,
+            audio_device=self._audio_device,
             cursor=self.option("cursor"), client_name=self.args.name,
             use_host_channel=self.args.host_channel,
             touch=self.option("touch"), touch_mode=self.args.touch_mode,
@@ -261,11 +268,13 @@ class Controller:
                 self.status = str(e)
                 self._rebuild()
                 return
+        # Always send the null sink's monitor; the sound choice only decides what plays into it.
+        self._audio_device = audio_route.prepare(self.settings)
+        save_settings(self.settings)
         if self.sound() == "board":
-            audio_route.route_to_board(self.settings)  # laptop goes silent, sound only on the board
-            save_settings(self.settings)
+            audio_route.to_board(self.settings)  # laptop goes silent, sound only on the board
         else:
-            audio_route.restore(self.settings)
+            audio_route.to_laptop(self.settings)
         session = MirrorSession(ip, self._config())
         session.on_state = lambda st, msg, s=session: self._on_state(s, st, msg)
         session.on_stats = lambda stats, s=session: self._on_stats(s, stats)

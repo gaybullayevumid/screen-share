@@ -63,9 +63,11 @@ The top-bar menu (on Ubuntu via the AppIndicator extension) has:
   list refreshes by itself every 15 s while idle. On Wayland, GNOME asks once which screen to share;
   the choice is remembered (portal restore token in `~/.config/hicast/`).
 - **Disconnect**: shown while mirroring. The receiver gets a proper `TEARDOWN`.
-- **Sound on the board** / **Sound on the laptop**: with *board*, hicast switches the default output
-  to a private null sink (`hicast-board`) while mirroring, so sound plays only on the board; the
-  laptop output is restored on disconnect or quit. With *laptop*, no audio is sent.
+- **Sound on the board** / **Sound on the laptop**: while mirroring, hicast always sends the monitor
+  of a private null sink (`hicast-board`). With *board*, that sink is the default output, so sound
+  plays only on the board; with *laptop*, the speakers are the default again and the board gets
+  silence. Switching is instant and does not restart the stream. The speakers are restored on
+  disconnect or quit.
 - **Show mouse pointer**, **Touch control**.
 - **Open window**, **Top bar only (no window)**.
 - **Quit** (disconnects, then exits).
