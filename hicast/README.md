@@ -79,6 +79,20 @@ The top-bar menu (on Ubuntu via the AppIndicator extension) has:
 Quality is fixed at the maximum: up to 1920×1080, 60 fps, CRF 18, 20 Mbit/s cap, automatic encoder.
 Use the CLI for other settings.
 
+### Updates
+
+hicast checks GitHub for a newer release 10 s after start and then every 6 hours. When one exists,
+an **⬆ Update to X.Y.Z** item appears at the top of the menu (and a button in the window):
+
+1. Click it: the release `.deb` is downloaded and checked against the release's `SHA256SUMS`.
+   - Installed from the `.deb` (`/usr/share/hicast`): installed with `pkexec apt-get`, so Ubuntu asks
+     for your password.
+   - Installed with `install.sh` (`~/.local/share/hicast`): the new code is swapped in place, no
+     password needed.
+2. Click **⟳ Restart to finish update**: hicast disconnects and restarts on the new version.
+
+The check only reads the public GitHub releases API; nothing about you or your screen is sent.
+
 ### CLI
 
 ```bash

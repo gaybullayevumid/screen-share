@@ -25,6 +25,11 @@ class HicastWindow(Gtk.ApplicationWindow):
                       margin_start=12, margin_end=12)
         self.set_child(box)
 
+        self.update_btn = Gtk.Button(visible=False)
+        self.update_btn.add_css_class("suggested-action")
+        self.update_btn.connect("clicked", lambda *_: ctl.update_action())
+        box.append(self.update_btn)
+
         box.append(self._title("Receivers"))
         self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.listbox.add_css_class("boxed-list")
@@ -123,6 +128,9 @@ class HicastWindow(Gtk.ApplicationWindow):
             else:
                 self.pause_btn.remove_css_class("suggested-action")
             self.status.set_text(c.status)
+            self.update_btn.set_visible(bool(c.update_state))
+            self.update_btn.set_label(c.update_label())
+            self.update_btn.set_sensitive(c.update_state != "installing")
             if not live:
                 self.stats.set_text("")
         finally:

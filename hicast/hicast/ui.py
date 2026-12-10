@@ -18,7 +18,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from . import audio_route, discovery  # noqa: E402
+from . import audio_route, discovery, updater  # noqa: E402
 from .tray import MenuItem, TrayIcon  # noqa: E402
 from .streamer import MirrorSession, State, StreamConfig  # noqa: E402
 
@@ -73,6 +73,10 @@ class Controller:
         self.stats_listeners: list = []  # called with each stats dict
         self.show_window_cb = None       # set by run_ui
         self.hide_window_cb = None
+        # update state: "" | "available" | "installing" | "ready" | "error"
+        self.update_state = ""
+        self.update_release: updater.Release | None = None
+        self.update_msg = ""
         audio_route.restore(self.settings)  # undo routing left over from a crash
 
     def start(self) -> None:
@@ -80,6 +84,8 @@ class Controller:
         self._rebuild()
         self.refresh()
         GLib.timeout_add_seconds(15, self._auto_refresh)
+        GLib.timeout_add_seconds(10, self._check_update_once)        # shortly after start
+        GLib.timeout_add_seconds(6 * 3600, self._check_update)       # then every 6 hours
 
     def _auto_refresh(self) -> bool:
         if not self.streaming():
@@ -137,7 +143,7 @@ class Controller:
     # ---- menu
     # Every item keeps the same id forever: the GNOME AppIndicator extension caches items by id,
     # so reusing an id for a different item leaves stale "ghost" entries in the menu.
-    ID_STATUS, ID_SEP1, ID_SEP2, ID_DISCONNECT, ID_SEP3, ID_QUIT, ID_SEP4, ID_WINDOW, ID_TRAYONLY, ID_PAUSE = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+    ID_STATUS, ID_SEP1, ID_SEP2, ID_DISCONNECT, ID_SEP3, ID_QUIT, ID_SEP4, ID_WINDOW, ID_TRAYONLY, ID_PAUSE, ID_UPDATE = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
     ID_DEVICE = 100    # + stable per-receiver index
 
     def _device_id(self, ip: str) -> int:
@@ -150,6 +156,8 @@ class Controller:
         live = self.streaming()
         target = self.target()
         items = [MenuItem(self.ID_STATUS, f"hicast — {self.status}", enabled=False),
+                 MenuItem(self.ID_UPDATE, self.update_label(), visible=bool(self.update_state),
+                          enabled=self.update_state != "installing", callback=self.update_action),
                  MenuItem(self.ID_SEP1, separator=True)]
         for d in self.devices:
             items.append(MenuItem(self._device_id(d.ip), d.name, toggle="radio",
@@ -303,6 +311,69 @@ class Controller:
         if old:
             old.stop()
         self.connect()
+
+    # ---- updates
+    def _check_update_once(self) -> bool:
+        self._check_update()
+        return False
+
+    def _check_update(self) -> bool:
+        if self.update_state in ("installing", "ready"):
+            return True
+
+        def work():
+            try:
+                rel = updater.check()
+            except updater.UpdateError as e:
+                log.info("%s", e)  # offline etc.: stay quiet, try again later
+                return
+            if rel:
+                GLib.idle_add(self._update_found, rel)
+
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def _update_found(self, rel) -> bool:
+        if self.update_state not in ("installing", "ready"):
+            self.update_release, self.update_state, self.update_msg = rel, "available", ""
+            log.info("update available: %s", rel.version)
+            self._rebuild()
+        return False
+
+    def update_label(self) -> str:
+        v = self.update_release.version if self.update_release else ""
+        return {"available": f"⬆ Update to {v}",
+                "installing": f"Updating to {v}…",
+                "ready": f"⟳ Restart to finish update ({v})",
+                "error": f"Update failed: {self.update_msg} — click to retry"}.get(self.update_state, "")
+
+    def update_action(self) -> None:
+        if self.update_state in ("available", "error") and self.update_release:
+            self._install_update()
+        elif self.update_state == "ready":
+            self.stop_all()
+            updater.restart()
+
+    def _install_update(self) -> None:
+        rel = self.update_release
+        self.update_state = "installing"
+        self._rebuild()
+
+        def work():
+            try:
+                updater.install(rel)
+                GLib.idle_add(self._update_done, "")
+            except updater.UpdateError as e:
+                GLib.idle_add(self._update_done, str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_done(self, err: str) -> bool:
+        self.update_state, self.update_msg = ("error", err) if err else ("ready", "")
+        if err:
+            log.warning("%s", err)
+        self._rebuild()
+        return False
 
     def stop_all(self) -> None:
         if self.session:
