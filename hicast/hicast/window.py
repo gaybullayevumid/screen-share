@@ -53,9 +53,15 @@ class HicastWindow(Gtk.ApplicationWindow):
         for w in (self.cursor_cb, self.touch_cb, self.tray_cb):
             box.append(w)
 
-        self.connect_btn = Gtk.Button(label="Connect")
+        buttons = Gtk.Box(spacing=8, homogeneous=True)
+        self.pause_btn = Gtk.Button(label="Pause")
+        self.pause_btn.set_tooltip_text("Freeze the board on your last picture; keep working on the laptop")
+        self.pause_btn.connect("clicked", lambda *_: ctl.toggle_pause())
+        self.connect_btn = Gtk.Button(label="Connect", hexpand=True)
         self.connect_btn.connect("clicked", self._on_connect_clicked)
-        box.append(self.connect_btn)
+        buttons.append(self.pause_btn)
+        buttons.append(self.connect_btn)
+        box.append(buttons)
 
         self.status = Gtk.Label(xalign=0, wrap=True)
         self.stats = Gtk.Label(xalign=0, wrap=True)
@@ -110,6 +116,12 @@ class HicastWindow(Gtk.ApplicationWindow):
                 self.connect_btn.remove_css_class(cls)
             self.connect_btn.add_css_class("destructive-action" if live else "suggested-action")
             self.connect_btn.set_sensitive(live or bool(target))
+            self.pause_btn.set_visible(live)
+            self.pause_btn.set_label("Resume" if c.paused else "Pause")
+            if c.paused:
+                self.pause_btn.add_css_class("suggested-action")
+            else:
+                self.pause_btn.remove_css_class("suggested-action")
             self.status.set_text(c.status)
             if not live:
                 self.stats.set_text("")

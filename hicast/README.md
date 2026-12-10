@@ -62,6 +62,9 @@ The top-bar menu (on Ubuntu via the AppIndicator extension) has:
 - **Receivers** (e.g. 1-XONA, 2-XONA): click one to start mirroring to it, or to switch to it. The
   list refreshes by itself every 15 s while idle. On Wayland, GNOME asks once which screen to share;
   the choice is remembered (portal restore token in `~/.config/hicast/`).
+- **Pause (freeze the board)** / **Resume**: shown while mirroring. The board keeps showing your
+  screen as it was 2–3 s before you pressed Pause (so not the menu or the hicast window), while
+  you keep working on the laptop. The stream stays connected; Resume goes back to live at once.
 - **Disconnect**: shown while mirroring. The receiver gets a proper `TEARDOWN`.
 - **Sound on the board** / **Sound on the laptop**: while mirroring, hicast always sends the monitor
   of a private null sink (`hicast-board`). With *board*, that sink is the default output, so sound

@@ -137,7 +137,7 @@ class Controller:
     # ---- menu
     # Every item keeps the same id forever: the GNOME AppIndicator extension caches items by id,
     # so reusing an id for a different item leaves stale "ghost" entries in the menu.
-    ID_STATUS, ID_SEP1, ID_SEP2, ID_DISCONNECT, ID_SEP3, ID_QUIT, ID_SEP4, ID_WINDOW, ID_TRAYONLY = 1, 2, 3, 4, 5, 6, 7, 8, 9
+    ID_STATUS, ID_SEP1, ID_SEP2, ID_DISCONNECT, ID_SEP3, ID_QUIT, ID_SEP4, ID_WINDOW, ID_TRAYONLY, ID_PAUSE = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
     ID_DEVICE = 100    # + stable per-receiver index
 
     def _device_id(self, ip: str) -> int:
@@ -155,6 +155,8 @@ class Controller:
             items.append(MenuItem(self._device_id(d.ip), d.name, toggle="radio",
                                   checked=live and target in (d.ip, d.name),
                                   callback=lambda d=d: self._select(d)))
+        items.append(MenuItem(self.ID_PAUSE, "Resume (show live screen)" if self.paused else "Pause (freeze the board)",
+                              visible=live, callback=self.toggle_pause))
         items.append(MenuItem(self.ID_DISCONNECT, "Disconnect", visible=live, callback=self.disconnect))
         items.append(MenuItem(self.ID_SEP2, separator=True))
         for key, label, mid in SOUND:
@@ -276,10 +278,21 @@ class Controller:
         else:
             audio_route.to_laptop(self.settings)
         session = MirrorSession(ip, self._config())
+        session.set_paused(self.paused)  # a restart (option change) keeps the pause
         session.on_state = lambda st, msg, s=session: self._on_state(s, st, msg)
         session.on_stats = lambda stats, s=session: self._on_stats(s, stats)
         self.session = session
         session.start()
+
+    paused = False
+
+    def toggle_pause(self) -> None:
+        """Freeze the board on the last picture while you keep working on the laptop, or resume."""
+        if not self.streaming():
+            return
+        self.paused = not self.paused
+        self.session.set_paused(self.paused)
+        self._on_state(self.session, self.session.state, "")
 
     def disconnect(self) -> None:
         if self.session:
@@ -304,7 +317,10 @@ class Controller:
         self.status = {State.CONNECTING: "Connecting…", State.STREAMING: f"Mirroring to {self._target_label()}",
                        State.RECONNECTING: "Reconnecting…", State.STOPPED: "Not connected",
                        State.FAILED: f"Failed {msg}".strip()}.get(state, state.value)
+        if state == State.STREAMING and self.paused:
+            self.status = f"Paused — {self._target_label()} shows a still picture"
         if state in (State.STOPPED, State.FAILED):
+            self.paused = False
             audio_route.restore(self.settings)
         self._rebuild()
 

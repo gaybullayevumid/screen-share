@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import enum
+import collections
 import logging
 import threading
 import time
@@ -116,11 +117,41 @@ class VideoPipeline:
         self.frames = 0
         self.last_latency_ms = 0.0
         self._enter: dict[int, float] = {}
+        # Pause: the board keeps showing one frozen frame while the laptop is used freely.
+        self.paused = False
+        self._frozen: Gst.Buffer | None = None
+        self._in_freeze = False
+        # One snapshot per second; Pause freezes on the oldest (2-3 s before the click), so the board
+        # shows your work, not the menu or the hicast window you used to press Pause.
+        self._snaps: collections.deque = collections.deque(maxlen=3)
+        self._snap_t = 0.0
         enc_el = self.pipeline.get_by_name("enc")
         enc_el.get_static_pad("sink").add_probe(Gst.PadProbeType.BUFFER, self._on_enc_in)
 
-    def _on_enc_in(self, _pad, info):
+    def _on_enc_in(self, pad, info):
+        if self._in_freeze:  # our own substituted frame (see below)
+            return Gst.PadProbeReturn.OK
         buf = info.get_buffer()
+        if self.paused and buf is not None:
+            # Frames must keep flowing (receiver + stall watchdog), so replace each live frame with
+            # the frozen one, re-timestamped. The encoder turns these into tiny "no change" frames.
+            if self._frozen is None:
+                self._frozen = self._snaps[0] if self._snaps else buf.copy_deep()
+                self._snaps.clear()
+            nb = self._frozen.copy()
+            nb.pts, nb.dts, nb.duration = buf.pts, buf.dts, buf.duration
+            self._in_freeze = True
+            try:
+                pad.chain(nb)
+            finally:
+                self._in_freeze = False
+            return Gst.PadProbeReturn.DROP
+        else:
+            self._frozen = None
+            now = time.monotonic()
+            if buf is not None and now - self._snap_t >= 1.0:
+                self._snap_t = now
+                self._snaps.append(buf.copy_deep())
         if buf and buf.pts != Gst.CLOCK_TIME_NONE:
             self._enter[buf.pts] = time.monotonic()
             if len(self._enter) > 300:
@@ -271,6 +302,13 @@ class MirrorSession:
         self._config_sent = False
         self._size = (0, 0)
         self.receiver_hints: dict = {}
+        self.paused = False
+
+    def set_paused(self, paused: bool) -> None:
+        """Freeze the picture on the receiver (True) or go back to the live screen (False)."""
+        self.paused = paused
+        if self.vpipe:
+            self.vpipe.paused = paused
 
     # ---- state helpers
     def _set_state(self, st: State, msg: str = "") -> None:
@@ -350,6 +388,7 @@ class MirrorSession:
         self.video_ch.connect()
         self._config_sent = False
         self.vpipe = VideoPipeline(self.source, self.cfg, *self._size, self._on_au, self._on_error)
+        self.vpipe.paused = self.paused
         self.vpipe.start()
 
         if audio_port:
