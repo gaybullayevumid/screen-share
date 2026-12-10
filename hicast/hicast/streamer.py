@@ -304,10 +304,15 @@ class MirrorSession:
         self.receiver_hints: dict = {}
         self.paused = False
 
-    def set_paused(self, paused: bool) -> None:
-        """Freeze the picture on the receiver (True) or go back to the live screen (False)."""
+    def set_paused(self, paused: bool, from_past: bool = True) -> None:
+        """Freeze the picture on the receiver (True) or go back to the live screen (False).
+
+        from_past=True freezes on the screen as it was 2-3 s ago; False freezes on the next frame.
+        """
         self.paused = paused
         if self.vpipe:
+            if paused and not from_past:
+                self.vpipe._snaps.clear()
             self.vpipe.paused = paused
 
     # ---- state helpers

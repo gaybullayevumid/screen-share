@@ -56,7 +56,7 @@ class HicastWindow(Gtk.ApplicationWindow):
         buttons = Gtk.Box(spacing=8, homogeneous=True)
         self.pause_btn = Gtk.Button(label="Pause")
         self.pause_btn.set_tooltip_text("Freeze the board on your last picture; keep working on the laptop")
-        self.pause_btn.connect("clicked", lambda *_: ctl.toggle_pause())
+        self.pause_btn.connect("clicked", self._on_pause_clicked)
         self.connect_btn = Gtk.Button(label="Connect", hexpand=True)
         self.connect_btn.connect("clicked", self._on_connect_clicked)
         buttons.append(self.pause_btn)
@@ -137,6 +137,14 @@ class HicastWindow(Gtk.ApplicationWindow):
         if self._syncing or row is None or row.get_index() >= len(self.ctl.devices):
             return
         self.ctl.set_target(self.ctl.devices[row.get_index()])
+
+    def _on_pause_clicked(self, _btn) -> None:
+        if self.ctl.paused:
+            self.ctl.toggle_pause()
+            return
+        # Get the window out of the picture first, then freeze on the screen behind it.
+        self.minimize()
+        GLib.timeout_add(700, lambda: (self.ctl.toggle_pause(from_past=False), False)[1])
 
     def _on_connect_clicked(self, _btn) -> None:
         if self.ctl.streaming():

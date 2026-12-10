@@ -286,12 +286,12 @@ class Controller:
 
     paused = False
 
-    def toggle_pause(self) -> None:
+    def toggle_pause(self, from_past: bool = True) -> None:
         """Freeze the board on the last picture while you keep working on the laptop, or resume."""
         if not self.streaming():
             return
         self.paused = not self.paused
-        self.session.set_paused(self.paused)
+        self.session.set_paused(self.paused, from_past)
         self._on_state(self.session, self.session.state, "")
 
     def disconnect(self) -> None:
