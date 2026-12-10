@@ -38,12 +38,17 @@ SETTINGS_VERSION = 2
 # (settings key, label, default, fixed menu id)
 OPTIONS = [("cursor", "Show mouse pointer", True, 21), ("touch", "Touch control", False, 22)]
 SOUND = [("board", "Sound on the board", 30), ("laptop", "Sound on the laptop", 31)]
-# Top-bar menu icons (standard symbolic icons of the desktop theme).
-MENU_ICONS = {"update": "software-update-available-symbolic", "device": "video-display-symbolic",
-              "pause": "media-playback-pause-symbolic", "resume": "media-playback-start-symbolic",
-              "disconnect": "media-playback-stop-symbolic", "board": "audio-speakers-symbolic",
-              "laptop": "laptop-symbolic", "cursor": "input-mouse-symbolic", "touch": "input-touchpad-symbolic",
-              "window": "window-new-symbolic", "tray": "focus-top-bar-symbolic", "quit": "application-exit-symbolic"}
+# Top-bar menu symbols, put in front of the labels. GNOME's AppIndicator extension draws real item
+# icons only at the right end, so plain monochrome characters are used to have them on the left.
+# U+FE0E asks for the text (not colour emoji) form.
+_T = "\ufe0e"
+SYM = {"device": "\U0001F5B5" + _T, "pause": "\u23f8" + _T, "resume": "\u25b6" + _T, "disconnect": "\u23f9" + _T,
+       "board": "\U0001F50A" + _T, "laptop": "\U0001F508" + _T, "cursor": "\U0001F5B1" + _T, "touch": "\u261d" + _T,
+       "window": "\u2750", "tray": "\u2b12", "quit": "\u23fb"}
+
+
+def sym(key: str, label: str) -> str:
+    return f"{SYM[key]}  {label}"
 
 
 def load_settings() -> dict:
@@ -166,32 +171,30 @@ class Controller:
         target = self.target()
         items = [MenuItem(self.ID_STATUS, f"hicast {__version__} — {self.status}", enabled=False),
                  MenuItem(self.ID_UPDATE, self.update_label(), visible=bool(self.update_state),
-                          enabled=self.update_state != "installing", callback=self.update_action,
-                          icon=MENU_ICONS["update"]),
+                          enabled=self.update_state != "installing", callback=self.update_action),
                  MenuItem(self.ID_SEP1, separator=True)]
         for d in self.devices:
-            items.append(MenuItem(self._device_id(d.ip), d.name, toggle="radio",
+            items.append(MenuItem(self._device_id(d.ip), sym("device", d.name), toggle="radio",
                                   checked=live and target in (d.ip, d.name),
-                                  callback=lambda d=d: self._select(d), icon=MENU_ICONS["device"]))
-        items.append(MenuItem(self.ID_PAUSE, "Resume (show live screen)" if self.paused else "Pause (freeze the board)",
-                              visible=live, callback=self._pause_from_menu,
-                              icon=MENU_ICONS["resume" if self.paused else "pause"]))
-        items.append(MenuItem(self.ID_DISCONNECT, "Disconnect", visible=live, callback=self.disconnect,
-                              icon=MENU_ICONS["disconnect"]))
+                                  callback=lambda d=d: self._select(d)))
+        items.append(MenuItem(self.ID_PAUSE, sym("resume", "Resume (show live screen)") if self.paused
+                              else sym("pause", "Pause (freeze the board)"),
+                              visible=live, callback=self._pause_from_menu))
+        items.append(MenuItem(self.ID_DISCONNECT, sym("disconnect", "Disconnect"), visible=live, callback=self.disconnect))
         items.append(MenuItem(self.ID_SEP2, separator=True))
         for key, label, mid in SOUND:
-            items.append(MenuItem(mid, label, toggle="radio", checked=self.sound() == key,
-                                  callback=lambda k=key: self.set_sound(k), icon=MENU_ICONS[key]))
+            items.append(MenuItem(mid, sym(key, label), toggle="radio", checked=self.sound() == key,
+                                  callback=lambda k=key: self.set_sound(k)))
         items.append(MenuItem(self.ID_SEP4, separator=True))
         for key, label, _d, mid in OPTIONS:
-            items.append(MenuItem(mid, label, toggle="checkmark", checked=self.option(key),
-                                  callback=lambda k=key: self._toggle(k), icon=MENU_ICONS[key]))
+            items.append(MenuItem(mid, sym(key, label), toggle="checkmark", checked=self.option(key),
+                                  callback=lambda k=key: self._toggle(k)))
         items.append(MenuItem(self.ID_SEP3, separator=True))
-        items.append(MenuItem(self.ID_WINDOW, "Open window", callback=self._open_window, icon=MENU_ICONS["window"]))
-        items.append(MenuItem(self.ID_TRAYONLY, "Top bar only (no window)", toggle="checkmark",
-                              checked=self.mode() == "tray", icon=MENU_ICONS["tray"],
+        items.append(MenuItem(self.ID_WINDOW, sym("window", "Open window"), callback=self._open_window))
+        items.append(MenuItem(self.ID_TRAYONLY, sym("tray", "Top bar only (no window)"), toggle="checkmark",
+                              checked=self.mode() == "tray",
                               callback=lambda: self.set_mode("window" if self.mode() == "tray" else "tray")))
-        items.append(MenuItem(self.ID_QUIT, "Quit", callback=self.quit_cb, icon=MENU_ICONS["quit"]))
+        items.append(MenuItem(self.ID_QUIT, sym("quit", "Quit"), callback=self.quit_cb))
         if self.tray_available:
             self.tray.set_items(items)
             icon = "hicast-live-symbolic" if live else "hicast-symbolic"
