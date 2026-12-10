@@ -6,6 +6,8 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
+from . import __version__  # noqa: E402
+
 
 class HicastWindow(Gtk.ApplicationWindow):
     def __init__(self, app: Gtk.Application, ctl):
@@ -73,6 +75,12 @@ class HicastWindow(Gtk.ApplicationWindow):
         self.stats.add_css_class("dim-label")
         box.append(self.status)
         box.append(self.stats)
+
+        # Version in the bottom-right corner.
+        self.version = Gtk.Label(label=f"v{__version__}", xalign=1, halign=Gtk.Align.END)
+        self.version.add_css_class("dim-label")
+        self.version.add_css_class("caption")
+        box.append(self.version)
 
         self.connect("close-request", self._on_close)
         self.sync()

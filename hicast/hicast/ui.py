@@ -19,7 +19,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-from . import audio_route, discovery, updater  # noqa: E402
+from . import __version__, audio_route, discovery, updater  # noqa: E402
 from .tray import MenuItem, TrayIcon  # noqa: E402
 from .streamer import MirrorSession, State, StreamConfig  # noqa: E402
 
@@ -156,7 +156,7 @@ class Controller:
     def _rebuild(self) -> None:
         live = self.streaming()
         target = self.target()
-        items = [MenuItem(self.ID_STATUS, f"hicast — {self.status}", enabled=False),
+        items = [MenuItem(self.ID_STATUS, f"hicast {__version__} — {self.status}", enabled=False),
                  MenuItem(self.ID_UPDATE, self.update_label(), visible=bool(self.update_state),
                           enabled=self.update_state != "installing", callback=self.update_action),
                  MenuItem(self.ID_SEP1, separator=True)]
