@@ -1,0 +1,4 @@
+# hicast uses only the Python standard library plus PyGObject.
+# PyGObject is best installed from apt (python3-gi) together with the GStreamer/GTK typelibs;
+# see apt-packages.txt. A pip install needs the system development headers.
+PyGObject>=3.42

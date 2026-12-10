@@ -1,0 +1,4 @@
+#!/bin/sh
+# Launcher: runs the hicast package from the install directory.
+HICAST_HOME="${HICAST_HOME:-$(dirname "$(readlink -f "$0")")/..}"
+exec env PYTHONPATH="$HICAST_HOME${PYTHONPATH:+:$PYTHONPATH}" python3 -m hicast "$@"

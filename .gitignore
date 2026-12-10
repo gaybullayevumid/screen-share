@@ -1,0 +1,21 @@
+# Vendor binaries and anything derived from them are NOT redistributable:
+# keep the original clients, decompiled sources and extracted files local only.
+SX/
+analysis/apk_raw/
+analysis/apk_src/
+analysis/exe_x/
+analysis/dmg_x/
+analysis/dmg_pkg/
+analysis/dmg_payload/
+analysis/exe_strings/
+analysis/*.txt
+
+# build / runtime artefacts
+__pycache__/
+*.pyc
+dist/
+build/
+*.deb
+*.h264
+*.pcap
+*.pcapng

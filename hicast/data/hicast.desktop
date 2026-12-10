@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=hicast Screen Share
+GenericName=Screen mirroring
+Comment=Mirror your screen to Hisense / EShare receivers
+Exec=hicast
+Icon=video-display
+Terminal=false
+Categories=Network;RemoteAccess;
+Keywords=screen;mirror;cast;hisense;eshare;projector;
+StartupNotify=true

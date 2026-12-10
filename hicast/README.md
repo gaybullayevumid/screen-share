@@ -1,0 +1,181 @@
+# hicast — screen mirroring to Hisense / EShare receivers on Linux
+
+`hicast` mirrors your Ubuntu desktop (video and system audio) to Hisense smart boards and TVs that
+run the **Hi投屏 / EShare** receiver. It does the same job as the official "Hi投屏助手" client,
+which has no Linux version.
+
+It speaks the receiver's native EShare protocol. The protocol was reverse-engineered from the
+official Android, Windows and macOS clients for interoperability with your own device; see
+[`../analysis/PROTOCOL.md`](../analysis/PROTOCOL.md):
+
+| Step | Port | Format |
+|---|---|---|
+| Discovery | UDP 48689 broadcast | `Hisense516Pro` probe / `Hisense516Pro:<name>:…` reply |
+| Session | TCP 51040 | RTSP-like `SETUP` / `OPTIONS` (1 s keep-alive) / `TEARDOWN`, binary-plist bodies |
+| Video | TCP 51030 | 128-byte header + H.264 Annex-B (type 256 = SPS/PPS, 257 = frame) |
+| Audio | UDP (port from audio SETUP) | 12-byte RTP-like header + AAC-ELD 44.1 kHz stereo, 480 samples |
+
+No PIN is needed. The 8-digit or 8-letter "code" on the receiver screen only encodes its IP
+address, and hicast accepts it as a convenience.
+
+## Why not AirPlay / Google Cast?
+
+The board also advertises AirPlay and Google Cast. Sending to them from Linux needs Apple
+FairPlay/pairing or the Cast mirroring receiver (WebRTC + device authentication). No mature
+open-source sender exists for either. The native EShare protocol is unencrypted, documented in
+`PROTOCOL.md` and simple, so hicast implements it directly in pure Python. GStreamer does
+capture and encoding, and libfdk-aac does the AAC-ELD audio.
+
+## Install
+
+```bash
+cd hicast
+./install.sh            # installs apt packages (sudo), then hicast into ~/.local
+# ./install.sh --no-apt # if you installed apt-packages.txt yourself
+# ./install.sh --uninstall
+```
+
+The system packages are listed in `apt-packages.txt`. hicast needs no pip packages beyond
+PyGObject from apt (see `requirements.txt`). After installing, "hicast Screen Share" appears in
+the app menu.
+
+You can run hicast from the source tree without installing: `./bin/hicast …`.
+
+## Usage
+
+### GUI
+
+```bash
+hicast
+```
+
+1. The receiver list fills automatically. Press ⟳ to search again.
+2. Select a receiver, or type its IP address / 8-character code.
+3. Choose the quality: max resolution, frame rate, bitrate, encoder and audio.
+4. Press **Connect**. On Wayland, GNOME asks which screen to share. Choose it and press
+   *Share*. The choice is remembered (portal restore token in `~/.config/hicast/`).
+5. Press **Disconnect** to stop. The receiver gets a proper `TEARDOWN`.
+
+Closing the window does **not** stop mirroring. hicast keeps running in the system tray: on
+Ubuntu, a display icon in the top bar, via the AppIndicator extension. The tray menu has:
+- **Show window**
+- **Connect to …** / **Disconnect**
+- **Quit** (disconnects, then exits)
+
+Clicking the icon or running `hicast` again shows the window. Without a tray (e.g. the extension is
+disabled), run `hicast` again to show the hidden window.
+
+### CLI
+
+```bash
+hicast --list                               # discover receivers
+hicast --connect 192.168.1.2                # mirror screen + audio
+hicast --connect 2-XONA                     # by receiver name
+hicast --connect 12345678                   # by the code shown on the receiver
+hicast --connect 192.168.1.2 --test-pattern --audio-test   # color bars + 440 Hz tone
+hicast --connect 192.168.1.2 --fps 60 --quality 18 --no-audio -v
+hicast --connect 2-XONA --touch             # touches on the board control this computer
+```
+
+Useful options:
+
+| Option | Meaning |
+|---|---|
+| `-v` / `-vv` | Log statistics / protocol dumps |
+| `--encoder x264\|va\|valp` | `auto` = x264 |
+| `--width/--height` | Max resolution (default 1920×1080) |
+| `--fps` | Frame rate (default 30) |
+| `--quality` | x264 CRF, 18 (sharpest) … 28 (softest); default 21 |
+| `--bitrate` | Max bitrate in kbit/s (default 20000). Static screens use far less |
+| `--touch` | Touch-back: tapping or dragging on the board clicks and drags on this computer |
+| `--touch-mode pointer\|touch` | Inject as mouse clicks (default) or as touchscreen events |
+| `--audio-codec eld\|lc` | AAC-ELD is what the original client uses |
+| `--backend wayland\|x11` | Force the capture method |
+| `--host-channel` | Also open the 57395 JSON channel (moderator/approval mode) |
+| `--no-reconnect` | Exit on errors instead of retrying |
+| `--duration N` | Stop after N seconds |
+
+Ctrl+C stops cleanly.
+
+## How it works
+
+```
+pipewiresrc (xdg-desktop-portal ScreenCast)  ─┐
+ximagesrc (X11) / videotestsrc               ─┴─> videoconvert ! videoscale ! videorate
+     ! x264enc tune=zerolatency superfast CRF 21, VBV cap 20 Mbit/s (or vah264enc) ! h264parse ! appsink
+     -> split SPS/PPS vs. frame -> 128-byte header -> TCP 51030
+pulsesrc @DEFAULT_MONITOR@ -> 44.1 kHz S16 -> libfdk-aac AAC-ELD (ctypes) -> UDP
+TCP 51040: SETUP video, SETUP audio, OPTIONS every second (IDR requests, receiver stats), TEARDOWN
+```
+
+Modules:
+
+| File | Role |
+|---|---|
+| `discovery.py` | UDP discovery, code → IP |
+| `protocol.py` | All wire formats |
+| `capture.py` | Portal / X11 / test sources, audio monitor |
+| `aac.py` | libfdk-aac ctypes wrapper |
+| `streamer.py` | GStreamer pipelines and session state machine (keep-alive, IDR, watchdog, reconnect) |
+| `ui.py` | GTK4 window |
+| `main.py` | CLI |
+
+`tools/fake_receiver.py` is a localhost receiver for testing without the board
+(`--out file.h264` saves the stream, `--stall-after N` simulates a hung receiver).
+
+## Measured performance
+
+Measured on an i5 Raptor Lake laptop over Wi-Fi to the 2-XONA board, 1920×1080 at 30 fps:
+
+| Stage | Time |
+|---|---|
+| Encode with x264 (superfast, zerolatency, CRF 21) | ~2–4 ms per frame |
+| Picture quality on scrolling text, 1080p30 | 42.5 dB PSNR (the old 6 Mbit/s CBR: 26 dB, visibly blurry after scrolling or window switches) |
+| Bandwidth | ~0.5 Mbit/s on a static screen, up to the 20 Mbit/s cap during motion |
+| Encode with VA-API `vah264enc` | ~120–150 ms (the encoder queues about 4 frames), so it is not the default |
+| Send to socket | < 1 ms per frame |
+| Receiver frame counter (OPTIONS `Video-Audio` header) | Matched the frames sent |
+
+The end-to-end latency also includes the board's decoder and display pipeline. See the
+troubleshooting section for how to measure it.
+
+## Troubleshooting
+
+- **No receivers found.**
+  - The laptop and receiver must be on the same subnet.
+  - Guest Wi-Fi or "AP isolation" blocks UDP broadcasts. Connect by IP instead.
+  - Check the firewall: `sudo ufw allow 48689/udp`.
+- **Connect fails / timed out.**
+  - Run `nc -vz <ip> 51040 51030`. The EShare receiver app on the board must be running.
+  - Right after a stop, the board needs about 1 s before it accepts a new session. hicast retries automatically.
+- **Black screen or the portal dialog does not appear.**
+  - Install `xdg-desktop-portal-gnome` (or `-kde`/`-wlr` for your desktop).
+  - Delete `~/.config/hicast/portal_restore_token` to choose the screen again.
+  - On X11, use `--backend x11`.
+- **No sound on the board.**
+  - hicast captures the monitor of the *default output*. Play something locally, and check
+    `pactl get-default-sink`.
+  - Try `--audio-codec lc`.
+  - You will hear the sound on both devices. Mute the laptop's speakers or headphones if that is distracting.
+- **Choppy video on weak Wi-Fi.** Lower the cap (`--bitrate 8000`), raise the CRF (`--quality 25`), or lower the resolution (`--width 1280 --height 720`).
+- **Blurry picture after scrolling.** Use a lower CRF (`--quality 18`) and/or a higher cap.
+- **Touch control.**
+  - The first time, GNOME asks to share the screen **and** allow remote control. Allow both.
+  - Delete `~/.config/hicast/portal_restore_token_remote` to be asked again.
+  - The board only sends touches while it shows this computer's stream.
+- **"Another device may be casting".** The board drops a sender when another device starts casting. hicast stops instead of fighting that device for the screen.
+- **High CPU.** Use `--encoder va` (Intel/AMD VA-API). It saves CPU but adds about 130 ms of latency.
+- **Measure the end-to-end latency.** Run a millisecond clock on the laptop, for example
+  `watch -n0.01 date +%T.%N` or an online stopwatch. Mirror it, then take one phone photo that
+  shows both screens. The difference between the two clocks is the glass-to-glass latency.
+- **Debug log.** Run `hicast -vv --connect <ip> 2> hicast.log`. It shows every protocol message.
+
+## Known limitations / open points
+
+- The 57395 JSON channel is off by default. Plain mirroring works without it. Boards in
+  moderator/approval mode may need `--host-channel`, which is untested.
+- Touch-back supports a single finger: tap = left click, drag = drag. Multi-touch, right click and keyboard input from the board are not implemented.
+- A password-protected receiver mode exists in the Windows client. It is not supported because it
+  has not been observed.
+- The receiver asks for 3840×2160 at 60 fps. hicast caps the stream at the configured maximum
+  (default 1080p30), as the Android client does.
