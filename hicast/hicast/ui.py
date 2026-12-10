@@ -1,4 +1,10 @@
-"""Tray-only user interface for hicast: everything is controlled from the top-bar menu."""
+"""hicast user interface. Two modes, chosen by the user:
+
+* window mode (default): a small window plus the top-bar menu;
+* top-bar only: no window, everything from the top-bar menu.
+
+Both views drive one Controller.
+"""
 from __future__ import annotations
 
 import json
@@ -7,11 +13,14 @@ import os
 import threading
 from pathlib import Path
 
-from gi.repository import Gio, GLib
+import gi
 
-from . import audio_route, discovery
-from .tray import MenuItem, TrayIcon
-from .streamer import MirrorSession, State, StreamConfig
+gi.require_version("Gtk", "4.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+from . import audio_route, discovery  # noqa: E402
+from .tray import MenuItem, TrayIcon  # noqa: E402
+from .streamer import MirrorSession, State, StreamConfig  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +57,7 @@ def save_settings(d: dict) -> None:
         log.warning("cannot save settings: %s", e)
 
 
-class TrayController:
+class Controller:
     def __init__(self, args, quit_cb):
         self.args = args
         self.quit_cb = quit_cb
@@ -59,48 +68,63 @@ class TrayController:
         self.searching = False
         self.status = "Not connected"
         self.tray = TrayIcon("hicast Screen Share", on_activate=self.refresh)
+        self.tray_available = False
+        self.listeners: list = []        # called after every state change
+        self.stats_listeners: list = []  # called with each stats dict
+        self.show_window_cb = None       # set by run_ui
+        self.hide_window_cb = None
         audio_route.restore(self.settings)  # undo routing left over from a crash
 
-    def start(self) -> bool:
-        if not self.tray.start():
-            return False
+    def start(self) -> None:
+        self.tray_available = self.tray.start()
         self._rebuild()
         self.refresh()
         GLib.timeout_add_seconds(15, self._auto_refresh)
-        return True
 
     def _auto_refresh(self) -> bool:
-        if not self._streaming():
+        if not self.streaming():
             self.refresh()
         return True
 
     # ---- helpers
-    def _opt(self, key: str) -> bool:
+    def option(self, key: str) -> bool:
         default = next(d for k, _l, d, _i in OPTIONS if k == key)
         return bool(self.settings.get(key, default))
 
-    def _sound(self) -> str:
+    def sound(self) -> str:
         return self.settings.get("sound") or ("board" if self.settings.get("audio", True) else "laptop")
 
-    def _set_sound(self, where: str) -> None:
-        if where == self._sound():
+    def set_sound(self, where: str) -> None:
+        if where == self.sound():
             self._rebuild()
             return
         self.settings["sound"] = where
         save_settings(self.settings)
-        if self._streaming():
+        if self.streaming():
             self._restart()
         else:
             self._rebuild()
 
-    def _streaming(self) -> bool:
+    def streaming(self) -> bool:
         return bool(self.session and self.session.state not in (State.STOPPED, State.FAILED, State.IDLE))
 
-    def _target(self) -> str:
+    def target(self) -> str:
         return self.settings.get("last_target", "")
 
+    def mode(self) -> str:
+        return self.settings.get("mode", "window") if self.tray_available else "window"
+
+    def set_mode(self, mode: str) -> None:
+        self.settings["mode"] = mode
+        save_settings(self.settings)
+        self._rebuild()
+        if mode == "window":
+            self._open_window()
+        elif self.hide_window_cb:
+            self.hide_window_cb()
+
     def _target_label(self) -> str:
-        t = self._target()
+        t = self.target()
         for d in self.devices:
             if t in (d.ip, d.name):
                 return d.name
@@ -109,7 +133,7 @@ class TrayController:
     # ---- menu
     # Every item keeps the same id forever: the GNOME AppIndicator extension caches items by id,
     # so reusing an id for a different item leaves stale "ghost" entries in the menu.
-    ID_STATUS, ID_SEP1, ID_SEP2, ID_DISCONNECT, ID_SEP3, ID_QUIT, ID_SEP4 = 1, 2, 3, 4, 5, 6, 7
+    ID_STATUS, ID_SEP1, ID_SEP2, ID_DISCONNECT, ID_SEP3, ID_QUIT, ID_SEP4, ID_WINDOW, ID_TRAYONLY = 1, 2, 3, 4, 5, 6, 7, 8, 9
     ID_DEVICE = 100    # + stable per-receiver index
 
     def _device_id(self, ip: str) -> int:
@@ -119,8 +143,8 @@ class TrayController:
         return ids[ip]
 
     def _rebuild(self) -> None:
-        live = self._streaming()
-        target = self._target()
+        live = self.streaming()
+        target = self.target()
         items = [MenuItem(self.ID_STATUS, f"hicast — {self.status}", enabled=False),
                  MenuItem(self.ID_SEP1, separator=True)]
         for d in self.devices:
@@ -130,17 +154,28 @@ class TrayController:
         items.append(MenuItem(self.ID_DISCONNECT, "Disconnect", visible=live, callback=self.disconnect))
         items.append(MenuItem(self.ID_SEP2, separator=True))
         for key, label, mid in SOUND:
-            items.append(MenuItem(mid, label, toggle="radio", checked=self._sound() == key,
-                                  callback=lambda k=key: self._set_sound(k)))
+            items.append(MenuItem(mid, label, toggle="radio", checked=self.sound() == key,
+                                  callback=lambda k=key: self.set_sound(k)))
         items.append(MenuItem(self.ID_SEP4, separator=True))
         for key, label, _d, mid in OPTIONS:
-            items.append(MenuItem(mid, label, toggle="checkmark", checked=self._opt(key),
+            items.append(MenuItem(mid, label, toggle="checkmark", checked=self.option(key),
                                   callback=lambda k=key: self._toggle(k)))
         items.append(MenuItem(self.ID_SEP3, separator=True))
+        items.append(MenuItem(self.ID_WINDOW, "Open window", callback=self._open_window))
+        items.append(MenuItem(self.ID_TRAYONLY, "Top bar only (no window)", toggle="checkmark",
+                              checked=self.mode() == "tray",
+                              callback=lambda: self.set_mode("window" if self.mode() == "tray" else "tray")))
         items.append(MenuItem(self.ID_QUIT, "Quit", callback=self.quit_cb))
-        self.tray.set_items(items)
-        icon = "screen-shared-symbolic" if live else "video-display"
-        self.tray.set_status(icon, f"hicast — {self.status}")
+        if self.tray_available:
+            self.tray.set_items(items)
+            icon = "screen-shared-symbolic" if live else "video-display"
+            self.tray.set_status(icon, f"hicast — {self.status}")
+        for cb in self.listeners:
+            cb()
+
+    def _open_window(self) -> None:
+        if self.show_window_cb:
+            self.show_window_cb()
 
     # ---- discovery
     def refresh(self) -> None:
@@ -168,20 +203,35 @@ class TrayController:
     # ---- actions
     def _select(self, dev: discovery.Device) -> None:
         """Clicking a receiver selects it and starts mirroring to it (switching if already live)."""
-        changed = self._target() != dev.ip
+        changed = self.target() != dev.ip
         self.settings["last_target"] = dev.ip
         save_settings(self.settings)
-        if not self._streaming():
+        if not self.streaming():
             self.connect()
         elif changed:
             self._restart()
         else:
             self._rebuild()
 
-    def _toggle(self, key: str) -> None:
-        self.settings[key] = not self._opt(key)
+    def set_target(self, dev: discovery.Device) -> None:
+        """Window mode: choose a receiver; Connect starts mirroring (switches at once if already live)."""
+        if self.target() == dev.ip:
+            return
+        self.settings["last_target"] = dev.ip
         save_settings(self.settings)
-        if self._streaming():
+        if self.streaming():
+            self._restart()
+        else:
+            self._rebuild()
+
+    def set_option(self, key: str, value: bool) -> None:
+        if self.option(key) != value:
+            self._toggle(key)
+
+    def _toggle(self, key: str) -> None:
+        self.settings[key] = not self.option(key)
+        save_settings(self.settings)
+        if self.streaming():
             self._restart()  # options apply immediately
         else:
             self._rebuild()
@@ -191,16 +241,16 @@ class TrayController:
             max_width=MAX_WIDTH, max_height=MAX_HEIGHT, fps=MAX_FPS,
             bitrate_kbps=MAX_BITRATE, quality=BEST_QUALITY, encoder="auto",
             source="screen", backend=self.args.backend,
-            audio=self._sound() == "board", audio_codec=self.args.audio_codec,
-            cursor=self._opt("cursor"), client_name=self.args.name,
+            audio=self.sound() == "board", audio_codec=self.args.audio_codec,
+            cursor=self.option("cursor"), client_name=self.args.name,
             use_host_channel=self.args.host_channel,
-            touch=self._opt("touch"), touch_mode=self.args.touch_mode,
+            touch=self.option("touch"), touch_mode=self.args.touch_mode,
         )
 
     def connect(self) -> None:
-        if self._streaming():
+        if self.streaming():
             return
-        target = self._target()
+        target = self.target()
         if not target:
             return
         ip = target
@@ -211,7 +261,7 @@ class TrayController:
                 self.status = str(e)
                 self._rebuild()
                 return
-        if self._sound() == "board":
+        if self.sound() == "board":
             audio_route.route_to_board(self.settings)  # laptop goes silent, sound only on the board
             save_settings(self.settings)
         else:
@@ -251,37 +301,54 @@ class TrayController:
 
     def _on_stats(self, session, s: dict) -> bool:
         if session is self.session:
-            self.tray.set_status(self.tray.icon, f"hicast — {self.status} · {s['size']}")
+            if self.tray_available:
+                self.tray.set_status(self.tray.icon, f"hicast — {self.status} · {s['size']}")
+            for cb in self.stats_listeners:
+                cb(s)
         return False
 
 
 def run_ui(args) -> int:
     import signal
 
-    app = Gio.Application(application_id=os.environ.get("HICAST_APP_ID", "io.github.hicast"),
-                          flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
-    ctl: list[TrayController] = []
+    from .window import HicastWindow
+
+    app = Gtk.Application(application_id=os.environ.get("HICAST_APP_ID", "io.github.hicast"))
+    state: dict = {}
 
     def quit_all(*_a):
         # Clean shutdown (Quit, Ctrl+C, kill): send TEARDOWN to the receiver before exiting.
-        for c in ctl:
-            c.stop_all()
-        if ctl:
+        if "ctl" in state:
+            state["ctl"].stop_all()
             app.release()
         app.quit()
         return False
 
+    def window() -> HicastWindow:
+        if "win" not in state:
+            w = HicastWindow(app, state["ctl"])
+            state["ctl"].listeners.append(w.sync)
+            state["ctl"].stats_listeners.append(w.show_stats)
+            state["win"] = w
+        return state["win"]
+
     def on_activate(a):
-        if ctl:  # single instance: launching again just searches for receivers again
-            ctl[0].refresh()
+        if "ctl" in state:  # single instance: launching again opens the window (window mode)
+            if state["ctl"].mode() == "window":
+                window().show_window()
+            else:
+                state["ctl"].refresh()
             return
-        c = TrayController(args, quit_all)
-        if not c.start():
-            print("hicast: no system tray available (enable the AppIndicator extension), "
-                  "or use 'hicast --connect <IP>'")
-            return
-        ctl.append(c)
-        a.hold()
+        ctl = Controller(args, quit_all)
+        state["ctl"] = ctl
+        ctl.show_window_cb = lambda: window().show_window()
+        ctl.hide_window_cb = lambda: state["win"].set_visible(False) if "win" in state else None
+        a.hold()  # keep running while the window is hidden
+        ctl.start()
+        if ctl.mode() == "window":
+            window().show_window()
+        elif not ctl.tray_available:
+            window().show_window()
 
     app.connect("activate", on_activate)
     GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGINT, quit_all)

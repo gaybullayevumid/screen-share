@@ -43,14 +43,21 @@ You can run hicast from the source tree without installing: `./bin/hicast …`.
 
 ## Usage
 
-### Top-bar menu
+### Window or top bar only
 
 ```bash
 hicast
 ```
 
-hicast has no window: it lives in the top bar (on Ubuntu via the AppIndicator extension) and is
-controlled entirely from its menu:
+hicast has two modes:
+
+- **Window mode** (default): a small window (receivers, sound, options, Connect/Disconnect) plus the
+  hicast menu in the top bar. Closing the window keeps mirroring; reopen it from the top bar.
+- **Top bar only**: no window; everything is done from the top-bar menu. Turn it on with
+  *Top bar only (no window)* in the window or the menu; turn it off the same way, or use
+  *Open window*.
+
+The top-bar menu (on Ubuntu via the AppIndicator extension) has:
 
 - **Receivers** (e.g. 1-XONA, 2-XONA): click one to start mirroring to it, or to switch to it. The
   list refreshes by itself every 15 s while idle. On Wayland, GNOME asks once which screen to share;
@@ -60,6 +67,7 @@ controlled entirely from its menu:
   to a private null sink (`hicast-board`) while mirroring, so sound plays only on the board; the
   laptop output is restored on disconnect or quit. With *laptop*, no audio is sent.
 - **Show mouse pointer**, **Touch control**.
+- **Open window**, **Top bar only (no window)**.
 - **Quit** (disconnects, then exits).
 
 Quality is fixed at the maximum: up to 1920×1080, 60 fps, CRF 18, 20 Mbit/s cap, automatic encoder.
@@ -117,7 +125,8 @@ Modules:
 | `capture.py` | Portal / X11 / test sources, audio monitor |
 | `aac.py` | libfdk-aac ctypes wrapper |
 | `streamer.py` | GStreamer pipelines and session state machine (keep-alive, IDR, watchdog, reconnect) |
-| `ui.py` | Top-bar (tray) menu controller |
+| `ui.py` | Controller and top-bar (tray) menu |
+| `window.py` | Optional GTK4 window (window mode) |
 | `audio_route.py` | Sends sound to the board only (null-sink routing) |
 | `main.py` | CLI |
 
