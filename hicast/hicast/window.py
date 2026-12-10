@@ -11,7 +11,7 @@ from . import __version__  # noqa: E402
 
 class HicastWindow(Gtk.ApplicationWindow):
     def __init__(self, app: Gtk.Application, ctl):
-        super().__init__(application=app, title="hicast — Screen Share")
+        super().__init__(application=app, title="Screen Share")
         self.ctl = ctl
         self._syncing = False
         self._shown_devices: list = []
