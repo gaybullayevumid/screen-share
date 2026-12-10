@@ -211,6 +211,14 @@ class PortalScreenCast:
     def pointer_button(self, button: int, pressed: bool, sync: bool = False) -> None:
         self._notify("NotifyPointerButton", "(oa{sv}iu)", (button, 1 if pressed else 0), sync)
 
+    def pointer_axis(self, dx: float, dy: float, finish: bool = False) -> None:
+        """Smooth (finger-source) scroll in pixels; finish=True ends the gesture (enables kinetic scroll)."""
+        if not self.session_handle:
+            return
+        params = GLib.Variant("(oa{sv}dd)", (self.session_handle, {"finish": GLib.Variant("b", finish)}, dx, dy))
+        self.bus.call(self.BUS, self.PATH, self.IFACE_RD, "NotifyPointerAxis", params,
+                      None, Gio.DBusCallFlags.NONE, -1, None, None)
+
     def touch_down(self, node: int, slot: int, x: float, y: float) -> None:
         self._notify("NotifyTouchDown", "(oa{sv}uudd)", (node, slot, x, y))
 

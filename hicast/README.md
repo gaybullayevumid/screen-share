@@ -72,7 +72,9 @@ The top-bar menu (on Ubuntu via the AppIndicator extension) has:
   plays only on the board; with *laptop*, the speakers are the default again and the board gets
   silence. Switching is instant and does not restart the stream. The speakers are restored on
   disconnect or quit.
-- **Show mouse pointer**, **Touch control**.
+- **Show mouse pointer**, **Touch control**. With touch control the board works like a phone:
+  **swipe** to scroll, **tap** to click, **hold, then drag** to select text or move things,
+  **long press** for a right click.
 - **Open window**, **Top bar only (no window)**.
 - **Quit** (disconnects, then exits).
 
@@ -193,6 +195,8 @@ troubleshooting section for how to measure it.
   - The first time, GNOME asks to share the screen **and** allow remote control. Allow both.
   - Delete `~/.config/hicast/portal_restore_token_remote` to be asked again.
   - The board only sends touches while it shows this computer's stream.
+  - For apps with native touch support you can send raw touchscreen events instead of gestures:
+    `hicast --touch-mode touch`.
 - **"Another device may be casting".** The board drops a sender when another device starts casting. hicast stops instead of fighting that device for the screen.
 - **High CPU.** Use `--encoder va` (Intel/AMD VA-API). It saves CPU but adds about 130 ms of latency.
 - **Measure the end-to-end latency.** Run a millisecond clock on the laptop, for example
