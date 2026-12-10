@@ -22,6 +22,25 @@ log = logging.getLogger(__name__)
 Gst.init(None)
 
 
+def set_state_guarded(pipeline: Gst.Pipeline, state: Gst.State, timeout_s: float) -> bool:
+    """set_state() that cannot freeze the app.
+
+    pipewiresrc can block forever inside a state change (seen: PLAYING on a capture stream that
+    had stalled). Run on the GLib main thread, that froze the whole app: no menu, no window, and
+    launching hicast again timed out. Give up after timeout_s and abandon the pipeline instead.
+    """
+    result: list = []
+    t = threading.Thread(target=lambda: result.append(pipeline.set_state(state)),
+                         name="hicast-gst-state", daemon=True)
+    t.start()
+    t.join(timeout_s)
+    if t.is_alive():
+        log.error("GStreamer state change to %s blocked for %.0f s; abandoning the pipeline",
+                  state.value_nick, timeout_s)
+        return False
+    return result[0] != Gst.StateChangeReturn.FAILURE
+
+
 @dataclass
 class StreamConfig:
     max_width: int = 1920
@@ -199,7 +218,7 @@ class VideoPipeline:
             self.on_error("video pipeline EOS")
 
     def start(self) -> None:
-        if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+        if not set_state_guarded(self.pipeline, Gst.State.PLAYING, 8.0):
             raise RuntimeError("cannot start video pipeline")
 
     def force_keyframe(self) -> None:
@@ -207,8 +226,8 @@ class VideoPipeline:
         self.sink.send_event(ev)
 
     def stop(self) -> None:
-        self.pipeline.set_state(Gst.State.NULL)
         self.pipeline.get_bus().remove_signal_watch()
+        set_state_guarded(self.pipeline, Gst.State.NULL, 3.0)
 
 
 class AudioPipeline:
@@ -253,11 +272,12 @@ class AudioPipeline:
             self.pipeline.set_state(Gst.State.NULL)
 
     def start(self) -> None:
-        self.pipeline.set_state(Gst.State.PLAYING)
+        if not set_state_guarded(self.pipeline, Gst.State.PLAYING, 5.0):
+            raise RuntimeError("cannot start audio pipeline")
 
     def stop(self) -> None:
-        self.pipeline.set_state(Gst.State.NULL)
         self.pipeline.get_bus().remove_signal_watch()
+        set_state_guarded(self.pipeline, Gst.State.NULL, 3.0)
         self.encoder.close()
         self.channel.close()
 
@@ -329,19 +349,23 @@ class MirrorSession:
         self._short_sessions = 0
         self._set_state(State.CONNECTING, self.ip)
         try:
-            if self.source is None:
-                self.source = (capture.test_source() if self.cfg.source == "test"
-                               else capture.screen_source(self.cfg.backend, self.cfg.cursor,
-                                                          remote_desktop=self.cfg.touch))
-                if self.cfg.touch and self.injector is None:
-                    self.injector = touch_input.make_injector(self.source, self.cfg.backend, self.cfg.touch_mode,
-                                                             self.cfg.scroll_speed)
-                    log.info("touch-back injector: %s", type(self.injector).__name__)
+            self._ensure_source()
             self._open_session()
         except Exception as e:  # noqa: BLE001 - report everything to the user
             log.exception("connect failed")
             self._teardown_session()
             self._schedule_reconnect(str(e))
+
+    def _ensure_source(self) -> None:
+        if self.source is not None:
+            return
+        self.source = (capture.test_source() if self.cfg.source == "test"
+                       else capture.screen_source(self.cfg.backend, self.cfg.cursor,
+                                                  remote_desktop=self.cfg.touch))
+        if self.cfg.touch and self.injector is None:
+            self.injector = touch_input.make_injector(self.source, self.cfg.backend, self.cfg.touch_mode,
+                                                     self.cfg.scroll_speed)
+            log.info("touch-back injector: %s", type(self.injector).__name__)
 
     def _open_session(self) -> None:
         if self.cfg.use_host_channel:
@@ -513,6 +537,10 @@ class MirrorSession:
         lived = time.monotonic() - self._session_start if self._session_start else 0
         self._short_sessions = self._short_sessions + 1 if lived < 5 else 0
         self._teardown_session()
+        if reason.startswith(("video stalled", "video pipeline")):
+            # The screen capture stream itself is dead; a new pipeline on it hangs. Open a fresh
+            # portal session on retry (the saved restore token makes that silent).
+            self._release_source()
         # Do not fight another sender: the receiver drops us when someone else starts casting.
         if self._preempted or self._short_sessions >= 3:
             why = ("another device took over the screen" if self._preempted
@@ -541,10 +569,13 @@ class MirrorSession:
         if self._user_stop:
             return False
         try:
+            self._ensure_source()
             self._open_session()
         except Exception as e:  # noqa: BLE001
             log.debug("reconnect failed", exc_info=True)
             self._teardown_session()
+            if "cannot start video pipeline" in str(e):
+                self._release_source()
             self._schedule_reconnect(str(e))
         return False
 

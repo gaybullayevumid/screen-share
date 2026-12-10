@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -165,7 +166,7 @@ class Controller:
                                   checked=live and target in (d.ip, d.name),
                                   callback=lambda d=d: self._select(d)))
         items.append(MenuItem(self.ID_PAUSE, "Resume (show live screen)" if self.paused else "Pause (freeze the board)",
-                              visible=live, callback=self.toggle_pause))
+                              visible=live, callback=self._pause_from_menu))
         items.append(MenuItem(self.ID_DISCONNECT, "Disconnect", visible=live, callback=self.disconnect))
         items.append(MenuItem(self.ID_SEP2, separator=True))
         for key, label, mid in SOUND:
@@ -304,6 +305,17 @@ class Controller:
         self.session.set_paused(self.paused, from_past)
         self._on_state(self.session, self.session.state, "")
 
+    def _pause_from_menu(self) -> None:
+        """Top bar menu: freeze on the screen *after* the menu has closed.
+
+        Freezing on the 2-3 s old snapshot is not enough here: if the menu stayed open longer than
+        that, the old snapshot already shows it, and the board keeps showing the open menu.
+        """
+        if self.paused:
+            self.toggle_pause()
+            return
+        GLib.timeout_add(700, lambda: (self.paused or self.toggle_pause(from_past=False), False)[1])
+
     def disconnect(self) -> None:
         if self.session:
             self.session.stop()
@@ -365,6 +377,7 @@ class Controller:
         if self.update_state in ("available", "error") and self.update_release:
             self._install_update()
         elif self.update_state == "ready":
+            threading.Timer(5.0, updater.restart).start()  # restart even if teardown blocks
             self.stop_all()
             updater.restart()
 
@@ -428,6 +441,8 @@ def run_ui(args) -> int:
 
     def quit_all(*_a):
         # Clean shutdown (Quit, Ctrl+C, kill): send TEARDOWN to the receiver before exiting.
+        # Safety net: if tearing down GStreamer/PipeWire ever blocks, exit anyway after 5 s.
+        threading.Timer(5.0, lambda: os._exit(0)).start()
         if "ctl" in state:
             state["ctl"].stop_all()
             app.release()
@@ -464,4 +479,10 @@ def run_ui(args) -> int:
     app.connect("activate", on_activate)
     GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGINT, quit_all)
     GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM, quit_all)
-    return app.run([])
+    rc = app.run([])
+    # Python's own shutdown can block forever on GStreamer/PipeWire threads (seen: a quit hicast
+    # lingering with no window or icon). Everything is already torn down here, so exit hard.
+    logging.shutdown()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(rc)
