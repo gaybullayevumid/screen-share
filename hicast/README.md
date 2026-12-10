@@ -197,6 +197,8 @@ troubleshooting section for how to measure it.
   - The board only sends touches while it shows this computer's stream.
   - For apps with native touch support you can send raw touchscreen events instead of gestures:
     `hicast --touch-mode touch`.
+  - Scrolling too fast or too slow: set `"scroll_speed"` in `~/.config/hicast/settings.json`
+    (default `0.4`; lower is slower), then reconnect.
 - **"Another device may be casting".** The board drops a sender when another device starts casting. hicast stops instead of fighting that device for the screen.
 - **High CPU.** Use `--encoder va` (Intel/AMD VA-API). It saves CPU but adds about 130 ms of latency.
 - **Measure the end-to-end latency.** Run a millisecond clock on the laptop, for example

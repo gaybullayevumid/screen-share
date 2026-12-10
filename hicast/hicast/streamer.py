@@ -41,7 +41,8 @@ class StreamConfig:
     client_name: str = "Ubuntu"
     use_host_channel: bool = False  # TCP 57395 JSON channel (not required, see PROTOCOL.md §8)
     touch: bool = False          # touch-back: receiver touches control this computer (TCP 52020)
-    touch_mode: str = "pointer"  # pointer (left-click/drag) | touch (touchscreen events, Wayland only)
+    touch_mode: str = "pointer"  # pointer (gestures: swipe = scroll) | touch (touchscreen events, Wayland only)
+    scroll_speed: float = 0.4    # pointer mode: page distance per finger distance
     reconnect: bool = True
     max_retries: int = 0         # 0 = forever while the user has not pressed stop
 
@@ -333,7 +334,8 @@ class MirrorSession:
                                else capture.screen_source(self.cfg.backend, self.cfg.cursor,
                                                           remote_desktop=self.cfg.touch))
                 if self.cfg.touch and self.injector is None:
-                    self.injector = touch_input.make_injector(self.source, self.cfg.backend, self.cfg.touch_mode)
+                    self.injector = touch_input.make_injector(self.source, self.cfg.backend, self.cfg.touch_mode,
+                                                             self.cfg.scroll_speed)
                     log.info("touch-back injector: %s", type(self.injector).__name__)
             self._open_session()
         except Exception as e:  # noqa: BLE001 - report everything to the user

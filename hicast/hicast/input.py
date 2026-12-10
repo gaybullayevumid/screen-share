@@ -50,6 +50,7 @@ class GestureInjector(Injector):
     SLOP = 0.012       # movement (fraction of screen height) that still counts as "not moved"
     HOLD_S = 0.45      # hold this long before moving -> drag/select instead of scroll
     LONG_PRESS_S = 0.8  # hold this long and lift without moving -> right click
+    scroll_speed = 0.4  # page distance per finger distance (1.0 felt far too fast on the board)
 
     def __init__(self, width: int, height: int):
         self.w, self.h = max(width, 1), max(height, 1)
@@ -89,7 +90,8 @@ class GestureInjector(Injector):
                         self.state = "scroll"
                 if self.state == "scroll":
                     # Natural scrolling: content moves with the finger.
-                    self._scroll(-(x - self.last[0]), -(y - self.last[1]))
+                    k = self.scroll_speed
+                    self._scroll(-(x - self.last[0]) * k, -(y - self.last[1]) * k)
                 else:
                     self._move(x, y)
                 self.last = (x, y)
@@ -228,8 +230,15 @@ class X11Injector(GestureInjector):
                 self.dpy = None
 
 
-def make_injector(source, backend: str, mode: str = "pointer") -> Injector:
+def make_injector(source, backend: str, mode: str = "pointer", scroll_speed: float = 0.4) -> Injector:
     """Pick an injector for the video source in use."""
+    inj = _make_injector(source, backend, mode)
+    if isinstance(inj, GestureInjector):
+        inj.scroll_speed = scroll_speed
+    return inj
+
+
+def _make_injector(source, backend: str, mode: str = "pointer") -> Injector:
     if source is None or "videotestsrc" in source.description:
         return LogInjector()
     if source.portal is not None:
