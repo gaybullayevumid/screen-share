@@ -288,7 +288,7 @@ class Controller:
             cursor=self.option("cursor"), client_name=self.args.name,
             use_host_channel=self.args.host_channel,
             touch=self.option("touch"), touch_mode=self.args.touch_mode,
-            scroll_speed=float(self.settings.get("scroll_speed", 0.4)),
+            scroll_speed=float(self.settings.get("scroll_speed", 0.2)),
         )
 
     def connect(self) -> None:

@@ -61,7 +61,7 @@ class StreamConfig:
     use_host_channel: bool = False  # TCP 57395 JSON channel (not required, see PROTOCOL.md §8)
     touch: bool = False          # touch-back: receiver touches control this computer (TCP 52020)
     touch_mode: str = "pointer"  # pointer (gestures: swipe = scroll) | touch (touchscreen events, Wayland only)
-    scroll_speed: float = 0.4    # pointer mode: page distance per finger distance
+    scroll_speed: float = 0.2    # pointer mode: page distance per finger distance
     reconnect: bool = True
     max_retries: int = 0         # 0 = forever while the user has not pressed stop
 

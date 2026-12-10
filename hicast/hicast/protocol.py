@@ -431,6 +431,10 @@ def split_access_unit(au: bytes) -> tuple[bytes | None, bytes | None, bool]:
 PORT_TOUCH = 52020
 TOUCH_W, TOUCH_H = 1280, 720   # receiver coordinates are normalised to 1280x720 (MirrorReverseControl)
 TOUCH_DOWN, TOUCH_UP, TOUCH_MOVE = 0, 1, 2
+# Android MotionEvent codes for a second finger (the low byte; the high byte is the finger index).
+# The vendor sender only handles 0-2, so whether a board sends these is unconfirmed: unusual
+# messages are logged (see TouchChannel) to find out.
+TOUCH_POINTER_DOWN, TOUCH_POINTER_UP = 5, 6
 
 
 class TouchChannel:
@@ -447,6 +451,7 @@ class TouchChannel:
         self.sock: socket.socket | None = None
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
+        self._seen: set = set()   # unusual message shapes already logged
 
     def open(self) -> None:
         self.sock = _connect(self.ip, PORT_TOUCH, 5.0)
@@ -484,6 +489,10 @@ class TouchChannel:
                 try:
                     obj = json.loads(line)
                     action = int(obj["mouse_action"])
+                    shape = (action, tuple(sorted(k for k in obj if k not in ("mouse_action", "x", "y"))))
+                    if (action not in (0, 1, 2) or shape[1]) and shape not in self._seen:
+                        self._seen.add(shape)  # learn what the board sends for multi-finger touches
+                        log.info("touch: new message kind %r", line[:200])
                     fx = min(max(int(obj["x"]) / TOUCH_W, 0.0), 1.0)
                     fy = min(max(int(obj["y"]) / TOUCH_H, 0.0), 1.0)
                 except (ValueError, KeyError, TypeError) as e:

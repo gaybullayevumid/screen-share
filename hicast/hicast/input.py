@@ -12,7 +12,7 @@ import logging
 import threading
 import time
 
-from .protocol import TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP
+from .protocol import TOUCH_DOWN, TOUCH_MOVE, TOUCH_POINTER_DOWN, TOUCH_POINTER_UP, TOUCH_UP
 
 log = logging.getLogger(__name__)
 
@@ -45,20 +45,23 @@ class GestureInjector(Injector):
     * quick drag               -> scroll (content follows the finger; kinetic where apps support it)
     * hold still, then drag    -> press-and-drag (select text, move windows, drag files)
     * long press, no movement  -> right click
+    * two-finger tap           -> right click (context menu), if the board reports the second finger
     """
 
     SLOP = 0.012       # movement (fraction of screen height) that still counts as "not moved"
     HOLD_S = 0.45      # hold this long before moving -> drag/select instead of scroll
     LONG_PRESS_S = 0.8  # hold this long and lift without moving -> right click
-    scroll_speed = 0.4  # page distance per finger distance (1.0 felt far too fast on the board)
+    SECOND_FINGER_S = 0.5  # a plain DOWN this soon after the first, with no UP between = 2nd finger
+    scroll_speed = 0.2  # page distance per finger distance (1.0, then 0.4, felt too fast on the board)
 
     def __init__(self, width: int, height: int):
         self.w, self.h = max(width, 1), max(height, 1)
         self.lock = threading.Lock()
-        self.state = ""  # "" | pending | scroll | drag
+        self.state = ""  # "" | pending | scroll | drag | multi
         self.start = (0.0, 0.0)
         self.last = (0.0, 0.0)
         self.t0 = 0.0
+        self.fingers = 0   # extra fingers seen during this touch (Android POINTER_DOWN)
 
     # primitives, implemented per backend
     def _move(self, x: float, y: float, sync: bool = False) -> None: ...
@@ -75,9 +78,32 @@ class GestureInjector(Injector):
     def event(self, action, fx, fy):
         x, y = fx * (self.w - 1), fy * (self.h - 1)
         now = time.monotonic()
+        kind = action & 0xFF  # Android packs the finger index into the high byte
         with self.lock:
+            # A second finger: either Android's POINTER_DOWN, or (boards that report each finger as
+            # a plain touch) another DOWN while the first finger is still down.
+            second = kind == TOUCH_POINTER_DOWN or (action == TOUCH_DOWN and now - self.t0 < self.SECOND_FINGER_S)
+            if second and self.state in ("pending", "scroll", "drag"):
+                # A second finger: this touch becomes a two-finger tap (context menu on lift).
+                if self.state == "scroll":
+                    self._scroll(0.0, 0.0, finish=True)
+                elif self.state == "drag":
+                    self._button(BTN_LEFT, False)
+                self.state, self.fingers = "multi", self.fingers + 1
+                return
+            if kind == TOUCH_POINTER_UP:
+                return  # the touch ends with the last finger's UP
+            if self.state == "multi":
+                if action == TOUCH_UP:
+                    self.state, self.fingers = "", 0
+                    if now - self.t0 < self.LONG_PRESS_S * 2:
+                        self._click(BTN_RIGHT, *self.start)
+                return  # ignore movement while several fingers are down
             if action == TOUCH_DOWN:
+                if self.state == "drag":  # the previous touch's UP got lost: never leave the button down
+                    self._button(BTN_LEFT, False)
                 self.state, self.start, self.last, self.t0 = "pending", (x, y), (x, y), now
+                self.fingers = 0
                 self._move(x, y)
             elif action == TOUCH_MOVE and self.state:
                 if self.state == "pending":
@@ -230,7 +256,7 @@ class X11Injector(GestureInjector):
                 self.dpy = None
 
 
-def make_injector(source, backend: str, mode: str = "pointer", scroll_speed: float = 0.4) -> Injector:
+def make_injector(source, backend: str, mode: str = "pointer", scroll_speed: float = 0.2) -> Injector:
     """Pick an injector for the video source in use."""
     inj = _make_injector(source, backend, mode)
     if isinstance(inj, GestureInjector):
