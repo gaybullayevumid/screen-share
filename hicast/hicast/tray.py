@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -73,6 +74,7 @@ MENU_XML = """
 </node>"""
 
 ITEM_PATH = "/StatusNotifierItem"
+WATCHER = "org.kde.StatusNotifierWatcher"
 MENU_PATH = "/MenuBar"
 
 
@@ -109,9 +111,14 @@ class TrayIcon:
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.revision = 1
         self.tooltip = self.title
-        self.name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
+        # The second number must differ between runs: an in-app update restarts hicast with
+        # os.execv (same pid), and reusing the old name made GNOME drop the new icon as a duplicate
+        # of the vanishing one.
+        self.name = f"org.kde.StatusNotifierItem-{os.getpid()}-{time.time_ns() // 1_000_000 % 1_000_000_000}"
         self._reg_ids: list[int] = []
         self._owner_id = 0
+        self._watch_id = 0
+        self._check_src = 0
         self.available = False
 
     # ---- lifecycle
@@ -123,18 +130,60 @@ class TrayIcon:
             self._reg_ids.append(self.bus.register_object(MENU_PATH, menu, self._menu_call, self._menu_get, None))
             self._owner_id = Gio.bus_own_name_on_connection(self.bus, self.name, Gio.BusNameOwnerFlags.NONE,
                                                             None, None)
-            self.bus.call_sync("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher",
-                               "org.kde.StatusNotifierWatcher", "RegisterStatusNotifierItem",
-                               GLib.Variant("(s)", (self.name,)), None, Gio.DBusCallFlags.NONE, 2000, None)
+            self._register()
             self.available = True
             log.info("tray icon registered as %s", self.name)
+            # The top bar forgets icons now and then (the AppIndicator extension is re-enabled on
+            # every screen unlock; an icon whose app was busy at that moment is dropped). Register
+            # again whenever the watcher (re)appears, and check every 10 s that we are still listed.
+            self._watch_id = Gio.bus_watch_name_on_connection(
+                self.bus, WATCHER, Gio.BusNameWatcherFlags.NONE,
+                lambda *_a: self._register_async(), None)
+            self._check_src = GLib.timeout_add_seconds(10, self._check_registered)
         except GLib.Error as e:
             log.warning("system tray not available (%s); closing the window will keep hicast running "
                         "in the background — run 'hicast' again to show it", e.message)
             self.available = False
         return self.available
 
+    def _register(self) -> None:
+        self.bus.call_sync(WATCHER, "/StatusNotifierWatcher", WATCHER, "RegisterStatusNotifierItem",
+                           GLib.Variant("(s)", (self.name,)), None, Gio.DBusCallFlags.NONE, 2000, None)
+
+    def _register_async(self) -> None:
+        def done(bus, res):
+            try:
+                bus.call_finish(res)
+            except GLib.Error as e:
+                log.debug("tray re-register: %s", e.message)
+
+        self.bus.call(WATCHER, "/StatusNotifierWatcher", WATCHER, "RegisterStatusNotifierItem",
+                      GLib.Variant("(s)", (self.name,)), None, Gio.DBusCallFlags.NONE, 5000, None, done)
+
+    def _check_registered(self) -> bool:
+        def done(bus, res):
+            try:
+                items = bus.call_finish(res).unpack()[0]
+            except GLib.Error:
+                return  # no watcher right now; the name watch registers us when it comes back
+            # Entries are "<well-known name>" or "<unique name>@<path>", depending on the watcher.
+            mine = (self.name, f"{self.bus.get_unique_name()}@{ITEM_PATH}")
+            if not any(it in mine or it.startswith(self.name + "@") for it in items):
+                log.info("tray icon missing from the top bar; registering again")
+                self._register_async()
+
+        self.bus.call(WATCHER, "/StatusNotifierWatcher", "org.freedesktop.DBus.Properties", "Get",
+                      GLib.Variant("(ss)", (WATCHER, "RegisteredStatusNotifierItems")),
+                      None, Gio.DBusCallFlags.NONE, 5000, None, done)
+        return True
+
     def stop(self) -> None:
+        if self._check_src:
+            GLib.source_remove(self._check_src)
+            self._check_src = 0
+        if self._watch_id:
+            Gio.bus_unwatch_name(self._watch_id)
+            self._watch_id = 0
         for rid in self._reg_ids:
             self.bus.unregister_object(rid)
         self._reg_ids.clear()

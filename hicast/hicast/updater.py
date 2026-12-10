@@ -124,6 +124,8 @@ def install_kind() -> str:
     """'system' for the .deb install, 'user' for a writable install.sh install, '' if not updatable."""
     if APP_DIR.parent == SYSTEM_PREFIX:
         return "system"
+    if (APP_DIR.parent / "packaging").is_dir():
+        return ""  # the source tree: never overwrite it with a downloaded package
     if os.access(APP_DIR.parent, os.W_OK) and (APP_DIR.parent / "hicast").is_dir():
         return "user"
     return ""
