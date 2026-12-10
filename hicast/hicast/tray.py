@@ -90,12 +90,15 @@ class MenuItem:
     toggle: str = ""        # "", "checkmark" or "radio"
     checked: bool = False
     visible: bool = True
+    icon: str = ""          # themed icon name; GNOME draws it at the right end of the item
 
     def props(self) -> dict:
         if self.separator:
             return {"type": GLib.Variant("s", "separator"), "visible": GLib.Variant("b", self.visible)}
         d = {"label": GLib.Variant("s", self.label), "enabled": GLib.Variant("b", self.enabled),
              "visible": GLib.Variant("b", self.visible)}
+        if self.icon:
+            d["icon-name"] = GLib.Variant("s", self.icon)
         if self.toggle:
             d["toggle-type"] = GLib.Variant("s", self.toggle)
             d["toggle-state"] = GLib.Variant("i", 1 if self.checked else 0)

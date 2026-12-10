@@ -40,7 +40,7 @@ cat > "$BIN" <<LAUNCH
 exec env PYTHONPATH="$APP_DIR\${PYTHONPATH:+:\$PYTHONPATH}" python3 -m hicast "\$@"
 LAUNCH
 chmod +x "$BIN"
-sed "s|^Exec=hicast|Exec=$BIN|" "$SRC/data/hicast.desktop" > "$DESKTOP"
+sed -e "s|^Exec=hicast|Exec=$BIN|" -e "s|^Icon=hicast|Icon=$ICON|" "$SRC/data/hicast.desktop" > "$DESKTOP"
 install -D -m 0644 "$SRC/hicast/icons/hicast.svg" "$ICON"
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$PREFIX/share/icons/hicolor" || true
 command -v update-desktop-database >/dev/null && update-desktop-database "$(dirname "$DESKTOP")" || true

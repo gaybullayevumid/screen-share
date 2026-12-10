@@ -122,7 +122,10 @@ def _check_api() -> Release | None:
 
 def ensure_launcher_icon() -> None:
     """User installs (install.sh) are updated in place, but their launcher lives outside the
-    package: copy the app icon into ~/.local/share/icons and point the .desktop file at it."""
+    package: copy the app icon into ~/.local/share/icons and point the .desktop file at it.
+
+    The launcher names the icon by its full path: GNOME Shell does not notice a ~/.local/share/icons
+    folder created while it runs, so "Icon=hicast" kept the old icon until the next login."""
     if install_kind() != "user":
         return
     prefix = APP_DIR.parent.parent.parent                     # ~/.local
@@ -136,7 +139,7 @@ def ensure_launcher_icon() -> None:
     if not desktop.is_file():
         return
     text = desktop.read_text()
-    lines = ["Icon=hicast" if ln.startswith("Icon=") else ln for ln in text.splitlines()]
+    lines = [f"Icon={dst}" if ln.startswith("Icon=") else ln for ln in text.splitlines()]
     if not any(ln.startswith("StartupWMClass=") for ln in lines):
         lines.append("StartupWMClass=io.github.hicast")
     new = "\n".join(lines) + "\n"
