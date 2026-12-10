@@ -453,7 +453,6 @@ def run_ui(args) -> int:
         if "win" not in state:
             w = HicastWindow(app, state["ctl"])
             state["ctl"].listeners.append(w.sync)
-            state["ctl"].stats_listeners.append(w.show_stats)
             state["win"] = w
         return state["win"]
 

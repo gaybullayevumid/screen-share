@@ -71,10 +71,7 @@ class HicastWindow(Gtk.ApplicationWindow):
         box.append(buttons)
 
         self.status = Gtk.Label(xalign=0, wrap=True)
-        self.stats = Gtk.Label(xalign=0, wrap=True)
-        self.stats.add_css_class("dim-label")
         box.append(self.status)
-        box.append(self.stats)
 
         # Version in the bottom-right corner.
         self.version = Gtk.Label(label=f"v{__version__}", xalign=1, halign=Gtk.Align.END)
@@ -139,14 +136,8 @@ class HicastWindow(Gtk.ApplicationWindow):
             self.update_btn.set_visible(bool(c.update_state))
             self.update_btn.set_label(c.update_label())
             self.update_btn.set_sensitive(c.update_state != "installing")
-            if not live:
-                self.stats.set_text("")
         finally:
             self._syncing = False
-
-    def show_stats(self, s: dict) -> None:
-        self.stats.set_text(f"{s['size']} · {s['frames']} frames · {s['kbytes'] // 1024} MiB sent · "
-                            f"encode {s['encode_ms']} ms")
 
     # ---- window -> controller
     def _on_row_selected(self, _lb, row) -> None:
