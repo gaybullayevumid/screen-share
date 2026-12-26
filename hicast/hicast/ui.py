@@ -18,7 +18,8 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+gi.require_version("Adw", "1")
+from gi.repository import GLib, Gtk, Adw # noqa: E402
 
 from . import __version__, audio_route, discovery, updater  # noqa: E402
 from .tray import MenuItem, TrayIcon  # noqa: E402
@@ -265,10 +266,13 @@ class Controller:
             self._rebuild()
 
     def set_option(self, key: str, value: bool) -> None:
+    
+        print("set_option:", key, value)
+    
         if self.option(key) != value:
             self._toggle(key)
 
-    def _toggle(self, key: str) -> None:
+    def _toggle(self, key: str) -> None:  
         self.settings[key] = not self.option(key)
         save_settings(self.settings)
         if self.streaming():
@@ -464,7 +468,7 @@ def run_ui(args) -> int:
 
     from .window import HicastWindow
 
-    app = Gtk.Application(application_id=os.environ.get("HICAST_APP_ID", "io.github.hicast"))
+    app = Adw.Application(application_id=os.environ.get("HICAST_APP_ID", "io.github.hicast"))
     state: dict = {}
 
     def use_own_icons(_app):
@@ -472,7 +476,7 @@ def run_ui(args) -> int:
         display = Gdk.Display.get_default()
         if display:
             Gtk.IconTheme.get_for_display(display).add_search_path(str(Path(__file__).resolve().parent / "icons"))
-        Gtk.Window.set_default_icon_name("hicast")
+        Adw.Window.set_default_icon_name("hicast")
 
     app.connect("startup", use_own_icons)
     try:

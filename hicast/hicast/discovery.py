@@ -46,7 +46,7 @@ def build_probe() -> bytes:
 
 def parse_reply(data: bytes, ip: str) -> Device | None:
     text = data.decode("utf-8", "replace").rstrip("\0").strip()
-    if not text.startswith(MAGIC.decode()):
+    if not text.startswith((MAGIC.decode(), "ECloudBox516Pro:")):
         return None
     parts = text.split(":")
     if len(parts) < 4:
